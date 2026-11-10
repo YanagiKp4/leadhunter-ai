@@ -1,20 +1,41 @@
+from typing import Literal
+
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class Settings(BaseSettings):
     app_name: str = "LeadHunter AI"
-    app_env: str = "development"
+    app_env: Literal["development", "testing", "production"] = "development"
     api_v1_prefix: str = "/api/v1"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     nominatim_base_url: str = "https://nominatim.openstreetmap.org"
     overpass_url: str = "https://overpass-api.de/api/interpreter"
     nominatim_user_agent: str = "LeadHunterAI/0.1 (contact: configure-me@example.com)"
     search_max_results: int = 50
     search_timeout_seconds: int = 45
     supabase_url: str | None = None
-    supabase_service_role_key: str | None = None
-    openai_api_key: str | None = None
+    supabase_anon_key: str | None = None
+    supabase_service_role_key: SecretStr | None = None
+    openai_api_key: SecretStr | None = None
     openai_model: str | None = None
-    telegram_bot_token: str | None = None
+    telegram_bot_token: SecretStr | None = None
     telegram_chat_id: str | None = None
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        extra="ignore",
+    )
+
+    def safe_summary(self) -> dict[str, str | bool]:
+        """Return configuration metadata without exposing credentials."""
+        return {
+            "app_env": self.app_env,
+            "log_level": self.log_level,
+            "supabase_configured": bool(self.supabase_url and self.supabase_service_role_key),
+            "openai_configured": self.openai_api_key is not None,
+            "telegram_configured": bool(self.telegram_bot_token and self.telegram_chat_id),
+        }
 
 settings = Settings()

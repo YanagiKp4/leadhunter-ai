@@ -11,7 +11,7 @@ MVP inicial de prospección comercial asistida para Lima Metropolitana.
 - Pruebas básicas.
 
 ## Ejecutar localmente
-Requiere Python 3.11+.
+Requiere Python 3.12.
 
 ```bash
 cd backend

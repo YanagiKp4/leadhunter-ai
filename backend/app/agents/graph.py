@@ -1,42 +1,60 @@
+from datetime import UTC, datetime
 from typing import TypedDict
-from langgraph.graph import StateGraph, START, END
+
+from langgraph.graph import END, START, StateGraph
+
+from app.domain.prospects.entities import Prospect
+from app.domain.prospects.normalization import normalize_discovery_record
+from app.domain.prospects.scoring import score_prospect
+
 
 class ProspectState(TypedDict, total=False):
     raw_prospects: list[dict]
-    prospects: list[dict]
+    prospects: list[Prospect] | list[dict]
     status: str
 
+
+def _to_legacy_record(prospect: Prospect) -> dict:
+    evaluation = prospect.evaluation
+    if evaluation is None:
+        raise ValueError("Scored prospect evaluation is required")
+    return {
+        "external_id": prospect.external_id,
+        "name": prospect.name,
+        "category": prospect.category,
+        "address": prospect.location.address,
+        "district": prospect.location.district,
+        "latitude": prospect.location.latitude,
+        "longitude": prospect.location.longitude,
+        "phone": prospect.contact.phone,
+        "email": prospect.contact.email,
+        "website": prospect.digital_presence.website,
+        "potential_score": evaluation.potential_score,
+        "data_confidence_score": evaluation.data_confidence_score,
+        "recommended_services": list(evaluation.recommended_services),
+        "opportunity_summary": evaluation.opportunity_summary,
+        "source_url": prospect.evidence[0].source_url if prospect.evidence else None,
+    }
+
+
 def scoring_node(state: ProspectState) -> dict:
-    scored = []
-    for source in state.get("raw_prospects", []):
-        has_web = bool(source.get("website"))
-        has_contact = bool(source.get("phone") or source.get("email"))
-        potential = 45 + (20 if not has_web else 0) + (10 if has_contact else 0)
-        potential += 10 if source.get("category") not in (None, "business") else 0
-        confidence = 35
-        confidence += 20 if source.get("name") != "Negocio sin nombre registrado" else 0
-        confidence += 20 if source.get("latitude") is not None and source.get("longitude") is not None else 0
-        confidence += 10 if source.get("address") else 0
-        confidence += 10 if source.get("phone") else 0
-        confidence += 5 if source.get("source_url") else 0
-        services = ["Auditoría de presencia digital"]
-        if not has_web:
-            services = ["Página web", "Catálogo digital"]
-        if not source.get("email") and source.get("phone"):
-            services.append("Atención y consultas por WhatsApp")
-        scored.append({
-            **source,
-            "potential_score": min(potential, 100),
-            "data_confidence_score": min(confidence, 100),
-            "recommended_services": services,
-            "opportunity_summary": (
-                "No se detectó un sitio web en los datos consultados; validar manualmente "
-                "sus canales digitales y necesidades."
-                if not has_web else
-                "Se encontró un sitio web registrado; conviene auditar su calidad y funcionamiento."
-            )
-        })
-    scored.sort(key=lambda p: (p["potential_score"], p["data_confidence_score"]), reverse=True)
+    if "prospects" in state:
+        prospects = state["prospects"]
+        if not prospects:
+            return {"prospects": [], "status": "scored"}
+    else:
+        now = datetime.now(UTC)
+        prospects = [
+            normalize_discovery_record(source, "", observed_at=now)
+            for source in state.get("raw_prospects", [])
+        ]
+        scored = [_to_legacy_record(score_prospect(prospect)) for prospect in prospects]
+        scored.sort(key=lambda p: (p["potential_score"], p["data_confidence_score"]), reverse=True)
+        return {"prospects": scored, "status": "scored"}
+
+    if not all(isinstance(prospect, Prospect) for prospect in prospects):
+        raise ValueError("Prospect state must contain domain prospects")
+    scored = [score_prospect(prospect) for prospect in prospects]
     return {"prospects": scored, "status": "scored"}
 
 def build_graph():

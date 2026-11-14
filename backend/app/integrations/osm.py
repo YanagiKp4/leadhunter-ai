@@ -1,6 +1,13 @@
-import httpx
 from urllib.parse import quote
+
+import httpx
+
 from app.core.config import settings
+from app.services.discovery import (
+    DiscoveryNotFoundError,
+    DiscoveryProviderError,
+    DiscoveryTimeoutError,
+)
 
 CATEGORY_FILTERS = {
     "all": ('nwr["shop"]["name"]; nwr["amenity"~"restaurant|cafe|fast_food|bar|pharmacy|clinic|doctors|dentist|bank|fuel|car_repair"]["name"]; ''nwr["office"]["name"]; nwr["craft"]["name"]; nwr["healthcare"]["name"]; ''nwr["tourism"~"hotel|guest_house|hostel"]["name"]; nwr["leisure"~"fitness_centre|sports_centre"]["name"]; '),
@@ -15,15 +22,20 @@ class OSMDiscoveryProvider:
     async def geocode_district(self, district: str) -> dict:
         url = f"{settings.nominatim_base_url}/search?q={quote(district + ', Lima, Peru')}&format=jsonv2&limit=1"
         headers = {"User-Agent": settings.nominatim_user_agent}
-        async with httpx.AsyncClient(timeout=settings.search_timeout_seconds) as client:
-            response = await client.get(url, headers=headers)
-            response.raise_for_status()
-            results = response.json()
+        try:
+            async with httpx.AsyncClient(timeout=settings.search_timeout_seconds) as client:
+                response = await client.get(url, headers=headers)
+                response.raise_for_status()
+                results = response.json()
+        except httpx.TimeoutException as exc:
+            raise DiscoveryTimeoutError from exc
+        except httpx.HTTPError as exc:
+            raise DiscoveryProviderError from exc
         if not results:
-            raise ValueError(f"No se encontró el distrito: {district}")
+            raise DiscoveryNotFoundError
         bbox = results[0].get("boundingbox")
         if not bbox or len(bbox) != 4:
-            raise ValueError(f"No se obtuvo área de búsqueda para: {district}")
+            raise DiscoveryNotFoundError
         return {
             "south": float(bbox[0]), "north": float(bbox[1]),
             "west": float(bbox[2]), "east": float(bbox[3])
@@ -40,10 +52,15 @@ class OSMDiscoveryProvider:
             f'out center tags {min(limit, settings.search_max_results)};'
         )
         headers = {"User-Agent": settings.nominatim_user_agent}
-        async with httpx.AsyncClient(timeout=settings.search_timeout_seconds) as client:
-            response = await client.post(settings.overpass_url, data={"data": query}, headers=headers)
-            response.raise_for_status()
-            payload = response.json()
+        try:
+            async with httpx.AsyncClient(timeout=settings.search_timeout_seconds) as client:
+                response = await client.post(settings.overpass_url, data={"data": query}, headers=headers)
+                response.raise_for_status()
+                payload = response.json()
+        except httpx.TimeoutException as exc:
+            raise DiscoveryTimeoutError from exc
+        except httpx.HTTPError as exc:
+            raise DiscoveryProviderError from exc
 
         found = []
         for item in payload.get("elements", []):

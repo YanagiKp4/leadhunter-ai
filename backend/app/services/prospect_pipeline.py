@@ -1,12 +1,20 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from app.agents.graph import prospect_graph
 from app.schemas.prospect import Prospect, SearchResponse, SourceEvidence
+from app.services.discovery import DiscoveryProvider
 
-async def run_prospect_pipeline(district: str, category: str, limit: int, provider) -> SearchResponse:
+
+async def run_prospect_pipeline(
+    district: str,
+    category: str,
+    limit: int,
+    provider: DiscoveryProvider,
+) -> SearchResponse:
     raw = await provider.search(district=district, category=category, limit=limit)
     unique = {item["external_id"]: item for item in raw}
     result = prospect_graph.invoke({"raw_prospects": list(unique.values())})
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     prospects = []
     for item in result.get("prospects", [])[:limit]:
         prospects.append(Prospect(

@@ -3,18 +3,21 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from app.agents.state import AgentState, ScoredProspect
 from app.domain.prospects.entities import Prospect
 from app.domain.prospects.normalization import normalize_discovery_record
 from app.domain.prospects.scoring import score_prospect
+from app.services.discovery import DiscoveryRecord
 
 
+# Legacy export retained for callers that imported the original state contract.
 class ProspectState(TypedDict, total=False):
-    raw_prospects: list[dict]
-    prospects: list[Prospect] | list[dict]
+    raw_prospects: list[DiscoveryRecord]
+    prospects: list[Prospect] | list[ScoredProspect]
     status: str
 
 
-def _to_legacy_record(prospect: Prospect) -> dict:
+def _to_legacy_record(prospect: Prospect) -> ScoredProspect:
     evaluation = prospect.evaluation
     if evaluation is None:
         raise ValueError("Scored prospect evaluation is required")
@@ -37,7 +40,7 @@ def _to_legacy_record(prospect: Prospect) -> dict:
     }
 
 
-def scoring_node(state: ProspectState) -> dict:
+def scoring_node(state: AgentState) -> AgentState:
     if "prospects" in state:
         prospects = state["prospects"]
         if not prospects:
@@ -58,7 +61,7 @@ def scoring_node(state: ProspectState) -> dict:
     return {"prospects": scored, "status": "scored"}
 
 def build_graph():
-    builder = StateGraph(ProspectState)
+    builder = StateGraph(AgentState)
     builder.add_node("scoring", scoring_node)
     builder.add_edge(START, "scoring")
     builder.add_edge("scoring", END)

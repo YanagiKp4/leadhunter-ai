@@ -16,6 +16,7 @@ from app.repositories.leads import (
 )
 from app.services.discovery import DiscoveryProvider
 from app.services.llm import LLMProvider
+from app.services.web_audit import WebAuditor
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,11 @@ def get_discovery_provider() -> DiscoveryProvider:
 @lru_cache
 def get_llm_provider() -> LLMProvider | None:
     return build_llm_provider()
+
+
+@lru_cache
+def get_web_auditor() -> WebAuditor:
+    return WebAuditor()
 
 
 @lru_cache

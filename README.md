@@ -62,6 +62,18 @@ Las consultas usan el token del usuario, así que las políticas RLS de Supabase
 editar cada persona (los `viewer` solo leen; nadie ve datos de otra empresa). Ojo: un proyecto gratis
 se pausa tras 7 días sin actividad.
 
+## Auditoría web gratuita
+- `POST /api/v1/prospects/audit` con `{"website": "ejemplo.pe"}` revisa si el sitio responde, si usa HTTPS,
+  si se ve en celulares (viewport), cuánto tarda, si tiene botón de WhatsApp, redes sociales, título y
+  descripción para Google, formulario de contacto y la plataforma (WordPress, Wix, etc.). Devuelve hallazgos
+  y servicios concretos para ofrecer.
+- `POST /api/v1/leads/{external_id}/audit` audita el sitio de un lead guardado y guarda el resultado
+  (en Supabase va a la tabla `digital_audits`); `GET /api/v1/leads` muestra la última auditoría.
+- Opcional: `PAGESPEED_ENABLED=true` agrega el puntaje móvil de Google PageSpeed Insights (gratis; sin clave
+  sirve para poco volumen, con `PAGESPEED_API_KEY` gratuita el límite es mayor).
+- Por seguridad solo se auditan URLs públicas http(s) en los puertos 80/443; se bloquean `localhost`,
+  IPs privadas y redirecciones hacia ellas.
+
 ## IA gratuita (opcional)
 Sin configurar nada, la API funciona solo con reglas. Para activar la IA en `.env`:
 

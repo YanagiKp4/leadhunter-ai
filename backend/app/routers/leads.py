@@ -2,7 +2,11 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.core.dependencies import get_access_context, get_lead_repository
+from app.core.dependencies import (
+    get_access_context,
+    get_lead_repository,
+    get_web_auditor,
+)
 from app.integrations.supabase_rest import SupabaseAuthError, SupabaseError
 from app.repositories.errors import RepositoryNotFoundError
 from app.schemas.lead import (
@@ -13,6 +17,7 @@ from app.schemas.lead import (
     SaveLeadsRequest,
     SaveLeadsResponse,
 )
+from app.services.web_audit import UnsafeUrlError
 
 logger = logging.getLogger(__name__)
 
@@ -68,5 +73,30 @@ async def update_lead(
         return await repository.update(ctx, external_id, changes)
     except RepositoryNotFoundError as exc:
         raise HTTPException(status_code=404, detail="No existe ese lead o no tienes permiso para editarlo.") from exc
+    except SupabaseError as exc:
+        raise _storage_error(exc) from exc
+
+
+@router.post("/{external_id}/audit", response_model=Lead)
+async def audit_lead_website(
+    external_id: str,
+    repository=Depends(get_lead_repository),  # noqa: B008
+    ctx=Depends(get_access_context),  # noqa: B008
+    auditor=Depends(get_web_auditor),  # noqa: B008
+):
+    """Audit the lead's website and store the result with the lead."""
+    try:
+        lead = await repository.get(ctx, external_id)
+        if lead is None:
+            raise HTTPException(status_code=404, detail="No existe ese lead.")
+        if not lead.website:
+            raise HTTPException(status_code=422, detail="Este lead no tiene sitio web registrado.")
+        try:
+            audit = await auditor.audit(lead.website)
+        except UnsafeUrlError as exc:
+            raise HTTPException(status_code=422, detail="El sitio web del lead no es una URL pública válida.") from exc
+        return await repository.save_audit(ctx, external_id, audit)
+    except RepositoryNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="No existe ese lead.") from exc
     except SupabaseError as exc:
         raise _storage_error(exc) from exc

@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.audit import WebAuditResult
 from app.schemas.prospect import Prospect
 
 LeadStatus = Literal["new", "contacted", "interested", "proposal_sent", "won", "lost", "discarded"]
@@ -46,6 +47,7 @@ class Lead(BaseModel):
     data_confidence_score: int | None = None
     recommended_services: list[str] = Field(default_factory=list)
     opportunity_summary: str | None = None
+    last_audit: WebAuditResult | None = None
 
 
 class LeadListResponse(BaseModel):

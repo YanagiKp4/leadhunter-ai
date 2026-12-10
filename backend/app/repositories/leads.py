@@ -2,10 +2,11 @@
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol, runtime_checkable
+from typing import ClassVar, Protocol, runtime_checkable
 
 from app.integrations.supabase_rest import SupabaseRest
 from app.repositories.errors import RepositoryNotFoundError
+from app.schemas.audit import WebAuditResult
 from app.schemas.lead import LEAD_STATUS_LABELS, Lead, LeadUpdate
 from app.schemas.prospect import Prospect
 
@@ -45,6 +46,12 @@ class LeadRepository(Protocol):
     async def update(self, ctx: AccessContext, external_id: str, changes: LeadUpdate) -> Lead:
         ...
 
+    async def get(self, ctx: AccessContext, external_id: str) -> Lead | None:
+        ...
+
+    async def save_audit(self, ctx: AccessContext, external_id: str, audit: WebAuditResult) -> Lead:
+        ...
+
 
 def _lead_from_prospect(prospect: Prospect) -> Lead:
     return Lead(
@@ -79,6 +86,7 @@ class InMemoryLeadRepository:
                     "lead_status": existing.lead_status,
                     "lead_notes": existing.lead_notes,
                     "lead_status_updated_at": existing.lead_status_updated_at,
+                    "last_audit": existing.last_audit,
                 })
             self._items[key] = _with_label(fresh)
         return len(prospects)
@@ -108,6 +116,17 @@ class InMemoryLeadRepository:
         return self._items[key]
 
 
+    async def get(self, ctx: AccessContext, external_id: str) -> Lead | None:
+        return self._items.get((ctx.tenant_id, external_id))
+
+    async def save_audit(self, ctx: AccessContext, external_id: str, audit: WebAuditResult) -> Lead:
+        key = (ctx.tenant_id, external_id)
+        if key not in self._items:
+            raise RepositoryNotFoundError("lead not found")
+        self._items[key] = self._items[key].model_copy(update={"last_audit": audit})
+        return self._items[key]
+
+
 class SupabaseLeadRepository:
     """Stores leads in Supabase through PostgREST with the user's own token (RLS enforced)."""
 
@@ -115,8 +134,14 @@ class SupabaseLeadRepository:
     _SELECT = (
         ",".join((*PROSPECT_COLUMNS, "lead_status", "lead_notes", "lead_status_updated_at"))
         + ",prospect_scores(potential_score,data_confidence_score,recommended_services,"
-        "opportunity_summary,evaluated_at)"
+        "opportunity_summary,evaluated_at),digital_audits(findings,checked_at)"
     )
+    _EMBED_ORDER: ClassVar[dict[str, str]] = {
+        "prospect_scores.order": "evaluated_at.desc",
+        "prospect_scores.limit": "1",
+        "digital_audits.order": "checked_at.desc",
+        "digital_audits.limit": "1",
+    }
 
     def __init__(self, client: SupabaseRest) -> None:
         self._client = client
@@ -159,8 +184,7 @@ class SupabaseLeadRepository:
             "select": self._SELECT,
             "tenant_id": f"eq.{ctx.tenant_id}",
             "order": "lead_status_updated_at.desc",
-            "prospect_scores.order": "evaluated_at.desc",
-            "prospect_scores.limit": "1",
+            **self._EMBED_ORDER,
             "limit": str(limit),
             "offset": str(offset),
         }
@@ -181,6 +205,7 @@ class SupabaseLeadRepository:
                 "tenant_id": f"eq.{ctx.tenant_id}",
                 "external_id": f"eq.{external_id}",
                 "select": self._SELECT,
+                **self._EMBED_ORDER,
             },
             json=body,
             prefer="return=representation",
@@ -189,15 +214,62 @@ class SupabaseLeadRepository:
             raise RepositoryNotFoundError("lead not found or not writable")
         return self._to_lead(rows[0])
 
+    async def get(self, ctx: AccessContext, external_id: str) -> Lead | None:
+        rows = await self._client.rest(
+            "GET", "prospects",
+            access_token=ctx.access_token,
+            params={
+                "select": self._SELECT,
+                "tenant_id": f"eq.{ctx.tenant_id}",
+                "external_id": f"eq.{external_id}",
+                **self._EMBED_ORDER,
+            },
+        ) or []
+        return self._to_lead(rows[0]) if rows else None
+
+    async def save_audit(self, ctx: AccessContext, external_id: str, audit: WebAuditResult) -> Lead:
+        rows = await self._client.rest(
+            "GET", "prospects",
+            access_token=ctx.access_token,
+            params={"select": "id", "tenant_id": f"eq.{ctx.tenant_id}", "external_id": f"eq.{external_id}"},
+        ) or []
+        if not rows:
+            raise RepositoryNotFoundError("lead not found")
+        await self._client.rest(
+            "POST", "digital_audits",
+            access_token=ctx.access_token,
+            json={
+                "tenant_id": ctx.tenant_id,
+                "prospect_id": rows[0]["id"],
+                "website": audit.website,
+                "findings": audit.model_dump(mode="json"),
+                "checked_at": audit.checked_at.isoformat(),
+                "auditor_version": audit.auditor_version,
+            },
+            prefer="return=minimal",
+        )
+        lead = await self.get(ctx, external_id)
+        if lead is None:
+            raise RepositoryNotFoundError("lead not found")
+        return lead
+
     @staticmethod
     def _to_lead(row: dict) -> Lead:
         scores = row.pop("prospect_scores", None) or []
+        audits = row.pop("digital_audits", None) or []
         latest = scores[0] if scores else {}
+        last_audit = None
+        if audits and isinstance(audits[0].get("findings"), dict):
+            try:
+                last_audit = WebAuditResult(**audits[0]["findings"])
+            except ValueError:
+                last_audit = None
         lead = Lead(
             **{key: value for key, value in row.items() if key in Lead.model_fields},
             potential_score=latest.get("potential_score"),
             data_confidence_score=latest.get("data_confidence_score"),
             recommended_services=latest.get("recommended_services") or [],
             opportunity_summary=latest.get("opportunity_summary"),
+            last_audit=last_audit,
         )
         return _with_label(lead)

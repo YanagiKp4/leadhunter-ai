@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from pathlib import Path
 from urllib.parse import quote
@@ -16,6 +17,24 @@ from app.services.discovery import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class _UnexpectedOverpassAnswer(Exception):
+    """A 200 response that is not Overpass JSON."""
+
+
+def _overpass_payload(response: httpx.Response) -> dict:
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict) and isinstance(payload.get("elements"), list):
+        return payload
+    title = re.search(r"<title>(.*?)</title>", response.text[:4000], re.IGNORECASE | re.DOTALL)
+    raise _UnexpectedOverpassAnswer(
+        f"content_type={response.headers.get('content-type', '?')}"
+        + (f" title={title.group(1).strip()[:80]!r}" if title else "")
+    )
 
 
 def _log_provider_error(exc: httpx.HTTPError) -> None:
@@ -105,7 +124,6 @@ class SearchResultCache:
 
 _nominatim_limiter = MinIntervalRateLimiter(settings.nominatim_min_interval_seconds)
 _overpass_slot = asyncio.Semaphore(1)
-_RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 OVERPASS_RETRY_DELAY_SECONDS = 1.0
 
 
@@ -162,8 +180,9 @@ class OSMDiscoveryProvider:
     async def _query_overpass(self, query: str) -> dict:
         """POST the query to each Overpass endpoint in turn until one answers.
 
-        Busy or broken mirrors (timeouts, connection errors, 429 and 5xx) are skipped; any other
-        HTTP error means the query itself is wrong, so it is not retried elsewhere.
+        A mirror is skipped when it is busy or broken: timeouts, connection errors, any HTTP error
+        other than 400, or a 200 answer that is not Overpass JSON (for example an HTML anti-bot or
+        maintenance page). A 400 means the query itself is wrong, so it is not retried elsewhere.
         """
         headers = {"User-Agent": settings.nominatim_user_agent}
         endpoints = settings.overpass_endpoints
@@ -175,20 +194,21 @@ class OSMDiscoveryProvider:
                 async with httpx.AsyncClient(timeout=settings.search_timeout_seconds) as client:
                     response = await client.post(url, data={"data": query}, headers=headers)
                     response.raise_for_status()
-                    return response.json()
+                    return _overpass_payload(response)
             except httpx.HTTPStatusError as exc:
                 _log_provider_error(exc)
-                if exc.response.status_code not in _RETRYABLE_STATUS:
+                if exc.response.status_code == 400:
+                    # Overpass answers 400 when the query itself is invalid: no mirror will accept it.
                     raise DiscoveryProviderError from exc
                 last_error = exc
             except httpx.TimeoutException as exc:
                 logger.warning("OSM provider timeout: host=%s", httpx.URL(url).host)
                 last_error = exc
-            except (httpx.HTTPError, ValueError) as exc:
-                if isinstance(exc, httpx.HTTPError):
-                    _log_provider_error(exc)
-                else:
-                    logger.warning("OSM provider returned invalid JSON: host=%s", httpx.URL(url).host)
+            except httpx.HTTPError as exc:
+                _log_provider_error(exc)
+                last_error = exc
+            except _UnexpectedOverpassAnswer as exc:
+                logger.warning("OSM provider answered without Overpass JSON: host=%s %s", httpx.URL(url).host, exc)
                 last_error = exc
             if attempt + 1 < len(endpoints):
                 logger.info("Trying the next Overpass endpoint: host=%s", httpx.URL(endpoints[attempt + 1]).host)

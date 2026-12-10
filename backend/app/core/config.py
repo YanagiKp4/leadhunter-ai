@@ -18,7 +18,12 @@ class Settings(BaseSettings):
     nominatim_base_url: str = "https://nominatim.openstreetmap.org"
     overpass_url: str = "https://overpass-api.de/api/interpreter"
     # Free public mirrors tried in order when the main instance fails (comma-separated; empty disables).
-    overpass_fallback_urls: str = "https://overpass.private.coffee/api/interpreter"
+    # dresel.systems runs a South America instance (Lima); see wiki.openstreetmap.org/wiki/Overpass_API.
+    overpass_fallback_urls: str = (
+        "https://ovp.dresel.systems/api-sa/interpreter,"
+        "https://overpass.private.coffee/api/interpreter,"
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+    )
     nominatim_user_agent: str = "LeadHunterAI/0.1 (contact: configure-me@example.com)"
     search_max_results: int = 50
     search_timeout_seconds: int = 45

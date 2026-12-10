@@ -4,6 +4,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
+
 from app.agents.state import create_initial_state
 from app.domain.prospects.normalization import normalize_discovery_record
 from app.repositories.contracts import (

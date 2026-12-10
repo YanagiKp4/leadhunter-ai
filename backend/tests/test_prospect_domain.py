@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 import pytest
+
 from app.domain.prospects.entities import Prospect
 from app.domain.prospects.normalization import (
     deduplicate_records,

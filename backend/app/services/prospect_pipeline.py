@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
-from app.agents.graph import prospect_graph
+from app.agents.graph import build_graph, prospect_graph
+from app.core.config import settings
 from app.domain.prospects.entities import Prospect as DomainProspect
 from app.domain.prospects.normalization import (
     deduplicate_records,
@@ -8,6 +9,7 @@ from app.domain.prospects.normalization import (
 )
 from app.schemas.prospect import Prospect, SearchResponse, SourceEvidence
 from app.services.discovery import DiscoveryProvider
+from app.services.llm import LLMProvider
 
 
 async def run_prospect_pipeline(
@@ -15,6 +17,7 @@ async def run_prospect_pipeline(
     category: str,
     limit: int,
     provider: DiscoveryProvider,
+    llm: LLMProvider | None = None,
 ) -> SearchResponse:
     raw = await provider.search(district=district, category=category, limit=limit)
     now = datetime.now(UTC)
@@ -23,7 +26,10 @@ async def run_prospect_pipeline(
         normalize_discovery_record(item, district, observed_at=now)
         for item in unique
     ]
-    result = prospect_graph.invoke({
+    graph = prospect_graph if llm is None else build_graph(
+        llm, max_ai_prospects=min(settings.llm_max_prospects, limit),
+    )
+    result = await graph.ainvoke({
         "raw_prospects": unique,
         "prospects": normalized,
     })
@@ -55,4 +61,11 @@ async def run_prospect_pipeline(
                 for evidence in item.evidence
             ],
         ))
-    return SearchResponse(district=district, category=category, total_found=len(prospects), prospects=prospects)
+    response = SearchResponse(district=district, category=category, total_found=len(prospects), prospects=prospects)
+    ai_count = result.get("ai_enriched_count", 0)
+    if ai_count:
+        response.notice += (
+            f" Resumen y servicios de los {ai_count} prospectos con más potencial redactados con IA;"
+            " verifícalos antes de usarlos."
+        )
+    return response

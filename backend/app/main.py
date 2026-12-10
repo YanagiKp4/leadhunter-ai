@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+
 from app.core.config import settings
 from app.routers.health import router as health_router
 from app.routers.prospects import router as prospects_router

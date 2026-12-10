@@ -33,3 +33,6 @@ Thumbs.db
 
 # Generated Python package metadata
 *.egg-info/
+
+# Local caches (OSM geocoding)
+.cache/

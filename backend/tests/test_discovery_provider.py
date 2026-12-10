@@ -2,6 +2,7 @@ import asyncio
 
 import httpx
 import pytest
+
 from app.core.dependencies import get_discovery_provider
 from app.integrations.osm import OSMDiscoveryProvider
 from app.services.discovery import (

@@ -1,13 +1,21 @@
+import asyncio
+import json
+import logging
+import time
+from pathlib import Path
 from urllib.parse import quote
 
 import httpx
 
 from app.core.config import settings
+from app.domain.geography import resolve_lima_district
 from app.services.discovery import (
     DiscoveryNotFoundError,
     DiscoveryProviderError,
     DiscoveryTimeoutError,
 )
+
+logger = logging.getLogger(__name__)
 
 CATEGORY_FILTERS = {
     "all": ('nwr["shop"]["name"]; nwr["amenity"~"restaurant|cafe|fast_food|bar|pharmacy|clinic|doctors|dentist|bank|fuel|car_repair"]["name"]; ''nwr["office"]["name"]; nwr["craft"]["name"]; nwr["healthcare"]["name"]; ''nwr["tourism"~"hotel|guest_house|hostel"]["name"]; nwr["leisure"~"fitness_centre|sports_centre"]["name"]; '),
@@ -18,10 +26,103 @@ CATEGORY_FILTERS = {
     "hotel": 'nwr["tourism"~"hotel|guest_house|hostel"]["name"];',
 }
 
+_PLACEHOLDER_CONTACTS = ("example.com", "configure-me", "replace-with")
+
+
+class MinIntervalRateLimiter:
+    """Serialize calls and keep a minimum delay between them (process-wide)."""
+
+    def __init__(self, min_interval_seconds: float) -> None:
+        self._min_interval = min_interval_seconds
+        self._lock = asyncio.Lock()
+        self._last_call = 0.0
+
+    async def wait(self) -> None:
+        async with self._lock:
+            delay = self._last_call + self._min_interval - time.monotonic()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            self._last_call = time.monotonic()
+
+
+class GeocodeCache:
+    """District bounding boxes persisted to a JSON file so each district is geocoded once."""
+
+    def __init__(self, path: str | Path | None) -> None:
+        self._path = Path(path) if path else None
+        self._items: dict[str, dict[str, float]] = {}
+        if self._path and self._path.is_file():
+            try:
+                self._items = json.loads(self._path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                logger.warning("Geocode cache unreadable; starting empty")
+
+    def get(self, district: str) -> dict[str, float] | None:
+        return self._items.get(district)
+
+    def set(self, district: str, area: dict[str, float]) -> None:
+        self._items[district] = area
+        if not self._path:
+            return
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            self._path.write_text(json.dumps(self._items, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError:
+            logger.warning("Geocode cache could not be written")
+
+
+class SearchResultCache:
+    def __init__(self, ttl_seconds: int) -> None:
+        self._ttl = ttl_seconds
+        self._items: dict[tuple[str, str, int], tuple[float, list[dict]]] = {}
+
+    def get(self, key: tuple[str, str, int]) -> list[dict] | None:
+        entry = self._items.get(key)
+        if entry is None or self._ttl <= 0:
+            return None
+        stored_at, value = entry
+        if time.monotonic() - stored_at > self._ttl:
+            del self._items[key]
+            return None
+        return [dict(item) for item in value]
+
+    def set(self, key: tuple[str, str, int], value: list[dict]) -> None:
+        if self._ttl > 0:
+            self._items[key] = (time.monotonic(), [dict(item) for item in value])
+
+
+_nominatim_limiter = MinIntervalRateLimiter(settings.nominatim_min_interval_seconds)
+_overpass_slot = asyncio.Semaphore(1)
+
+
 class OSMDiscoveryProvider:
+    def __init__(
+        self,
+        *,
+        geocode_cache_path: str | Path | None = settings.geocode_cache_path,
+        search_cache_ttl_seconds: int = settings.search_cache_ttl_seconds,
+        nominatim_limiter: MinIntervalRateLimiter | None = None,
+    ) -> None:
+        self._geocode_cache = GeocodeCache(geocode_cache_path)
+        self._search_cache = SearchResultCache(search_cache_ttl_seconds)
+        self._nominatim_limiter = nominatim_limiter or _nominatim_limiter
+        if any(marker in settings.nominatim_user_agent for marker in _PLACEHOLDER_CONTACTS):
+            logger.warning(
+                "NOMINATIM_USER_AGENT still has a placeholder contact; "
+                "OSM services may block requests. Set a real contact in .env."
+            )
+
     async def geocode_district(self, district: str) -> dict:
-        url = f"{settings.nominatim_base_url}/search?q={quote(district + ', Lima, Peru')}&format=jsonv2&limit=1"
+        canonical = resolve_lima_district(district)
+        if canonical is None:
+            raise DiscoveryNotFoundError
+        cached = self._geocode_cache.get(canonical)
+        if cached is not None:
+            return cached
+
+        url = f"{settings.nominatim_base_url}/search?q={quote(canonical + ', Lima, Peru')}&format=jsonv2&limit=1"
         headers = {"User-Agent": settings.nominatim_user_agent}
+        await self._nominatim_limiter.wait()
         try:
             async with httpx.AsyncClient(timeout=settings.search_timeout_seconds) as client:
                 response = await client.get(url, headers=headers)
@@ -36,15 +137,25 @@ class OSMDiscoveryProvider:
         bbox = results[0].get("boundingbox")
         if not bbox or len(bbox) != 4:
             raise DiscoveryNotFoundError
-        return {
+        area = {
             "south": float(bbox[0]), "north": float(bbox[1]),
             "west": float(bbox[2]), "east": float(bbox[3])
         }
+        self._geocode_cache.set(canonical, area)
+        return area
 
     async def search(self, district: str, category: str, limit: int) -> list[dict]:
         if category not in CATEGORY_FILTERS:
             raise ValueError("Categoría no soportada: " + ", ".join(CATEGORY_FILTERS))
-        area = await self.geocode_district(district)
+        canonical = resolve_lima_district(district)
+        if canonical is None:
+            raise DiscoveryNotFoundError
+        cache_key = (canonical, category, limit)
+        cached = self._search_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        area = await self.geocode_district(canonical)
         selector = CATEGORY_FILTERS[category]
         query = (
             "[out:json][timeout:35];( " + selector + " )"
@@ -53,7 +164,10 @@ class OSMDiscoveryProvider:
         )
         headers = {"User-Agent": settings.nominatim_user_agent}
         try:
-            async with httpx.AsyncClient(timeout=settings.search_timeout_seconds) as client:
+            async with (
+                _overpass_slot,
+                httpx.AsyncClient(timeout=settings.search_timeout_seconds) as client,
+            ):
                 response = await client.post(settings.overpass_url, data={"data": query}, headers=headers)
                 response.raise_for_status()
                 payload = response.json()
@@ -79,6 +193,7 @@ class OSMDiscoveryProvider:
                 "website": tags.get("website") or tags.get("contact:website"),
                 "source_url": f'https://www.openstreetmap.org/{item.get("type")}/{item.get("id")}'
             })
+        self._search_cache.set(cache_key, found)
         return found
 
     @staticmethod

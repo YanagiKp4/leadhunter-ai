@@ -92,9 +92,39 @@ def test_main_success_does_not_touch_mirror(run_search):
     assert calls == [MAIN]
 
 
-def test_bad_query_is_not_retried(run_search):
+def test_bad_request_on_one_mirror_tries_the_next(run_search):
+    _, calls = run_search({MAIN: 400, MIRROR: "ok"})
+    assert calls == [MAIN, MIRROR]
+
+
+def test_every_endpoint_is_tried_once_before_failing(run_search):
     with pytest.raises(DiscoveryProviderError):
-        run_search({MAIN: 400, MIRROR: "ok"})
+        run_search({MAIN: 502, MIRROR: 400})
+
+
+def test_overpass_400_logs_the_parser_error(caplog):
+    import logging
+
+    from app.integrations.osm import _log_provider_error
+
+    request = httpx.Request("POST", MIRROR)
+    body = '<html><body><p><strong style="color:#FF0000">Error</strong>: line 1: parse error: ' \
+        "Unknown type &quot;(&quot;</p></body></html>"
+    error = httpx.HTTPStatusError("bad", request=request, response=httpx.Response(400, text=body, request=request))
+    with caplog.at_level(logging.WARNING, logger="app.integrations.osm"):
+        _log_provider_error(error)
+    assert "Error : line 1: parse error" in caplog.text or "Error: line 1: parse error" in caplog.text
+
+
+def test_query_uses_global_bbox_for_the_whole_union():
+    from app.integrations.osm import CATEGORY_FILTERS, build_overpass_query
+
+    area = {"south": -12.0, "west": -77.1, "north": -11.9, "east": -77.0}
+    query = build_overpass_query(CATEGORY_FILTERS["shop"], area, 30)
+    assert query == '[out:json][timeout:35][bbox:-12.0,-77.1,-11.9,-77.0];(nwr["shop"]["name"];);out center tags 30;'
+    all_query = build_overpass_query(CATEGORY_FILTERS["all"], area, 30)
+    assert ")(" not in all_query
+    assert all_query.count("(") == all_query.count(")")
 
 
 def test_all_endpoints_down_reports_provider_error(run_search):

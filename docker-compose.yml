@@ -7,3 +7,14 @@ services:
     env_file:
       - .env
     restart: unless-stopped
+
+  ui:
+    build:
+      context: ./frontend
+    ports:
+      - "8501:8501"
+    environment:
+      LEADHUNTER_API_URL: http://api:8000
+    depends_on:
+      - api
+    restart: unless-stopped

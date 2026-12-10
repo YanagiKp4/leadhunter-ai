@@ -8,6 +8,7 @@ MVP inicial de prospección comercial asistida para Lima Metropolitana.
 - Normalización, deduplicación por ID externo y puntuación heurística.
 - Grafo inicial de LangGraph.
 - Configuración por variables de entorno y Docker.
+- Interfaz web gratuita con Streamlit (`frontend/`).
 - Pruebas básicas.
 
 ## Ejecutar localmente
@@ -99,8 +100,31 @@ Solo se envían a la IA datos públicos del negocio que vienen de OpenStreetMap.
 - Las búsquedas repetidas se sirven desde caché en memoria durante `SEARCH_CACHE_TTL_SECONDS` (24 h por defecto).
 - `NOMINATIM_USER_AGENT` debe llevar un contacto real; si sigue el de ejemplo, la API lo avisa en el log.
 
+## Interfaz web (Streamlit, gratis)
+Con el backend encendido, en otra terminal:
+
+```bash
+cd frontend
+python -m venv .venv
+# Windows: .venv\\Scripts\\Activate.ps1
+pip install -r requirements.txt
+streamlit run streamlit_app.py
+```
+
+Se abre en http://localhost:8501. Si el backend no está en `http://localhost:8000`,
+define `LEADHUNTER_API_URL` o cámbialo en la barra lateral. Con Docker: `docker compose up`
+levanta la API (8000) y la interfaz (8501).
+
+- **Buscar**: distrito, rubro y máximo; tabla ordenada por potencial, mapa y botón para guardar
+  los seleccionados o todos. Con IA activada genera borradores de mensaje (no se envían solos).
+- **Mis leads**: contadores por estado, cambiar estado y notas en la tabla y auditar la web de un lead.
+- **Auditar web**: revisión rápida de cualquier sitio público.
+
+Sin Supabase los leads viven en memoria. Con Supabase, la barra lateral pide iniciar sesión
+(usuario creado en Supabase → Authentication → Users) y elegir o crear la empresa.
+
 ## Límites de esta entrega
-Todavía no incluye frontend React, integración Google Places/Apify/Hunter,
+Todavía no incluye frontend React (hay interfaz Streamlit), integración Google Places/Apify/Hunter,
 notificaciones Telegram reales ni contacto automático. La puntuación es una heurística transparente,
 no una probabilidad de contratación. Los datos de OpenStreetMap pueden estar incompletos.
 

@@ -37,6 +37,14 @@ def _overpass_payload(response: httpx.Response) -> dict:
     )
 
 
+def _overpass_error_text(body: str) -> str:
+    """First error line of an Overpass HTML error page, without markup."""
+    text = re.sub(r"<[^>]+>", " ", body[:6000])
+    text = " ".join(text.split())
+    match = re.search(r"Error:.{0,200}", text)
+    return match.group(0) if match else text[:200]
+
+
 def _log_provider_error(exc: httpx.HTTPError) -> None:
     """Log which OSM host failed and how, without query contents."""
     try:
@@ -45,6 +53,8 @@ def _log_provider_error(exc: httpx.HTTPError) -> None:
         host = "?"
     status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
     logger.warning("OSM provider error: host=%s status=%s error_type=%s", host, status, type(exc).__name__)
+    if status == 400:
+        logger.warning("Overpass rejected the query: %s", _overpass_error_text(exc.response.text))
     if status in (403, 429):
         logger.warning("OSM rejected the request: check NOMINATIM_USER_AGENT has a real contact and slow down.")
 
@@ -58,6 +68,16 @@ CATEGORY_FILTERS = {
 }
 
 _PLACEHOLDER_CONTACTS = ("example.com", "configure-me", "replace-with")
+
+
+def build_overpass_query(selector: str, area: dict, limit: int) -> str:
+    """Union of the category statements, all limited to the district with a global bbox.
+
+    A bbox written after the closing parenthesis of a union is not valid Overpass QL; the
+    global [bbox:south,west,north,east] setting applies to every statement inside it.
+    """
+    bbox = f'{area["south"]},{area["west"]},{area["north"]},{area["east"]}'
+    return f"[out:json][timeout:35][bbox:{bbox}];({selector});out center tags {limit};"
 
 
 class MinIntervalRateLimiter:
@@ -180,9 +200,9 @@ class OSMDiscoveryProvider:
     async def _query_overpass(self, query: str) -> dict:
         """POST the query to each Overpass endpoint in turn until one answers.
 
-        A mirror is skipped when it is busy or broken: timeouts, connection errors, any HTTP error
-        other than 400, or a 200 answer that is not Overpass JSON (for example an HTML anti-bot or
-        maintenance page). A 400 means the query itself is wrong, so it is not retried elsewhere.
+        A mirror is skipped when it fails in any way: timeouts, connection errors, any HTTP error
+        (a 400 also, since mirrors differ in limits), or a 200 answer that is not Overpass JSON
+        (for example an HTML anti-bot or maintenance page). Every endpoint is tried once.
         """
         headers = {"User-Agent": settings.nominatim_user_agent}
         endpoints = settings.overpass_endpoints
@@ -197,9 +217,6 @@ class OSMDiscoveryProvider:
                     return _overpass_payload(response)
             except httpx.HTTPStatusError as exc:
                 _log_provider_error(exc)
-                if exc.response.status_code == 400:
-                    # Overpass answers 400 when the query itself is invalid: no mirror will accept it.
-                    raise DiscoveryProviderError from exc
                 last_error = exc
             except httpx.TimeoutException as exc:
                 logger.warning("OSM provider timeout: host=%s", httpx.URL(url).host)
@@ -229,11 +246,7 @@ class OSMDiscoveryProvider:
 
         area = await self.geocode_district(canonical)
         selector = CATEGORY_FILTERS[category]
-        query = (
-            "[out:json][timeout:35];( " + selector + " )"
-            f'({area["south"]},{area["west"]},{area["north"]},{area["east"]});'
-            f'out center tags {min(limit, settings.search_max_results)};'
-        )
+        query = build_overpass_query(selector, area, min(limit, settings.search_max_results))
         async with _overpass_slot:
             payload = await self._query_overpass(query)
 

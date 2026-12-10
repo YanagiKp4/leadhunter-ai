@@ -40,6 +40,9 @@ def scripted_client(behaviour: dict[str, object], calls: list[str]):
                 raise outcome("simulated", request=request)
             if outcome == "ok":
                 return httpx.Response(200, json=OK_PAYLOAD, request=request)
+            if outcome == "html":
+                html = '<?xml version="1.0"?><html><head><title>Making sure you are not a bot</title></head></html>'
+                return httpx.Response(200, text=html, headers={"content-type": "text/html"}, request=request)
             return httpx.Response(outcome, text="error", request=request)
 
     return Client
@@ -102,3 +105,26 @@ def test_all_endpoints_down_reports_provider_error(run_search):
 def test_all_endpoints_timing_out_reports_timeout(run_search):
     with pytest.raises(DiscoveryTimeoutError):
         run_search({MAIN: httpx.ReadTimeout, MIRROR: httpx.ReadTimeout})
+
+
+def test_html_answer_with_200_falls_back(run_search, caplog):
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger="app.integrations.osm"):
+        result, calls = run_search({MAIN: "html", MIRROR: "ok"})
+    assert calls == [MAIN, MIRROR]
+    assert result[0]["name"] == "Bodega"
+    assert "Making sure you are not a bot" in caplog.text
+
+
+def test_forbidden_mirror_is_skipped(run_search):
+    _, calls = run_search({MAIN: 403, MIRROR: "ok"})
+    assert calls == [MAIN, MIRROR]
+
+
+def test_default_fallbacks_include_south_america_mirror():
+    from app.core.config import Settings
+
+    endpoints = Settings(_env_file=None).overpass_endpoints
+    assert endpoints[0] == "https://overpass-api.de/api/interpreter"
+    assert "https://ovp.dresel.systems/api-sa/interpreter" in endpoints

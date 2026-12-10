@@ -95,7 +95,8 @@ Solo se envían a la IA datos públicos del negocio que vienen de OpenStreetMap.
 
 ## Uso responsable de OpenStreetMap
 Si Overpass principal falla (502, 503, 504, 429, timeout o conexión), la búsqueda reintenta en los espejos de
-`OVERPASS_FALLBACK_URLS` (por defecto overpass.private.coffee). Un error 400 no se reintenta.
+`OVERPASS_FALLBACK_URLS` (por defecto dresel.systems Sudamérica, overpass.private.coffee y maps.mail.ru).
+También salta al siguiente si un servidor responde HTML en vez de JSON. Un error 400 (consulta inválida) no se reintenta.
 - Solo se aceptan los 43 distritos de Lima Metropolitana (sin tildes ni mayúsculas obligatorias; alias como `SJL`, `SMP`, `Surco`).
   Un distrito desconocido responde 404 sin llamar a ningún servicio externo.
 - Cada distrito se geocodifica una sola vez con Nominatim y se guarda en `.cache/geocode.json`.

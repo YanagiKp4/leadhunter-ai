@@ -2,7 +2,6 @@ import asyncio
 
 import pytest
 
-from app.agents.graph import ProspectState
 from app.schemas.prospect import Prospect, SearchRequest, SearchResponse
 from app.services.prospect_pipeline import run_prospect_pipeline
 
@@ -100,9 +99,8 @@ def test_current_typed_contract_fields():
         "external_id", "name", "category", "address", "district",
         "latitude", "longitude", "phone", "email", "website",
         "potential_score", "data_confidence_score", "recommended_services",
-        "opportunity_summary", "evidence", "created_at",
+        "opportunity_summary", "score_reasons", "missing_data", "evidence", "created_at",
     }
     assert set(SearchResponse.model_fields) == {
         "district", "category", "total_found", "prospects", "source", "notice",
     }
-    assert set(ProspectState.__annotations__) == {"raw_prospects", "prospects", "status"}

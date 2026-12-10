@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     llm_base_url: str | None = None
     llm_timeout_seconds: int = 60
     llm_max_prospects: int = 5
+    # Website audit: Google PageSpeed Insights works without a key at low volume; a free key raises the quota.
+    pagespeed_enabled: bool = False
+    pagespeed_api_key: SecretStr | None = None
     telegram_bot_token: SecretStr | None = None
     telegram_chat_id: str | None = None
     model_config = SettingsConfigDict(

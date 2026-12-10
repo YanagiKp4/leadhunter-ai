@@ -75,7 +75,6 @@ def test_graph_accepts_shared_state_and_preserves_deterministic_scoring():
     observed_at = datetime(2026, 1, 1, tzinfo=UTC)
     normalized = normalize_discovery_record(source_record(), "Los Olivos", observed_at=observed_at)
     state = create_initial_state("run-005")
-    state["raw_prospects"] = [source_record()]
     state["prospects"] = [normalized]
     state["status"] = "running"
 

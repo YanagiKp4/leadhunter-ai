@@ -5,9 +5,11 @@ MVP inicial de prospección comercial asistida para Lima Metropolitana.
 ## Incluye
 - FastAPI y documentación Swagger.
 - Descubrimiento inicial con OpenStreetMap, Nominatim y Overpass.
-- Normalización, deduplicación por ID externo y puntuación heurística.
+- Normalización, deduplicación por ID externo y por mismo nombre a menos de 75 m (fusiona el nodo y el edificio de OSM del mismo negocio).
+- Puntuación heurística explicada: cada prospecto trae `score_reasons` (de dónde sale cada punto) y `missing_data`.
 - Grafo inicial de LangGraph.
 - Configuración por variables de entorno y Docker.
+- Interfaz web gratuita con Streamlit (`frontend/`).
 - Pruebas básicas.
 
 ## Ejecutar localmente
@@ -34,7 +36,45 @@ Categorías iniciales: `all`, `restaurant`, `shop`, `healthcare`, `office`, `hot
 
 ## Configuración
 Copia `.env.example` a `.env`. Configura `NOMINATIM_USER_AGENT` con un contacto real.
-Supabase, OpenAI y Telegram quedan preparados como integraciones opcionales.
+Supabase (leads) e IA son opcionales; Telegram queda preparado.
+
+## Guardar leads (mini CRM)
+Puedes guardar los prospectos de una búsqueda y llevar su estado de venta:
+`new` (Nuevo), `contacted`, `interested`, `proposal_sent`, `won`, `lost`, `discarded`.
+
+- `POST /api/v1/leads` con `{"prospects": [...]}` (los de la respuesta de búsqueda). Si ya existían, se
+  actualizan sus datos y su puntaje, pero se conserva su estado y notas.
+- `GET /api/v1/leads?status=contacted&district=Los Olivos` lista los leads.
+- `PATCH /api/v1/leads/{external_id}` con `{"lead_status": "contacted", "lead_notes": "..."}`.
+
+**Sin Supabase** los leads se guardan en memoria (se pierden al reiniciar), útil para probar.
+
+**Con Supabase (plan gratis):**
+1. Crea un proyecto en https://supabase.com y en el SQL Editor ejecuta, en orden,
+   `backend/migrations/0001_initial_schema.sql`, `0002_tenant_security_hardening.sql` y `0003_lead_pipeline.sql`.
+2. En `.env` pon `SUPABASE_URL`, `SUPABASE_ANON_KEY` (clave publishable/anon) y, solo en el backend,
+   `SUPABASE_SERVICE_ROLE_KEY` (secret). `GET /health/db` confirma que el esquema quedó en `ready`.
+3. Crea tu usuario en Supabase (Authentication → Users), luego:
+   - `POST /api/v1/auth/login` con tu correo y contraseña → `access_token`.
+   - `POST /api/v1/tenants` con `{"name": "Mi Agencia", "slug": "mi-agencia"}` y
+     `Authorization: Bearer <access_token>` → devuelve el `id` de tu empresa.
+4. En las llamadas a `/leads` envía `Authorization: Bearer <access_token>` y `X-Tenant-Id: <id>`.
+
+Las consultas usan el token del usuario, así que las políticas RLS de Supabase deciden qué puede ver y
+editar cada persona (los `viewer` solo leen; nadie ve datos de otra empresa). Ojo: un proyecto gratis
+se pausa tras 7 días sin actividad.
+
+## Auditoría web gratuita
+- `POST /api/v1/prospects/audit` con `{"website": "ejemplo.pe"}` revisa si el sitio responde, si usa HTTPS,
+  si se ve en celulares (viewport), cuánto tarda, si tiene botón de WhatsApp, redes sociales, título y
+  descripción para Google, formulario de contacto y la plataforma (WordPress, Wix, etc.). Devuelve hallazgos
+  y servicios concretos para ofrecer.
+- `POST /api/v1/leads/{external_id}/audit` audita el sitio de un lead guardado y guarda el resultado
+  (en Supabase va a la tabla `digital_audits`); `GET /api/v1/leads` muestra la última auditoría.
+- Opcional: `PAGESPEED_ENABLED=true` agrega el puntaje móvil de Google PageSpeed Insights (gratis; sin clave
+  sirve para poco volumen, con `PAGESPEED_API_KEY` gratuita el límite es mayor).
+- Por seguridad solo se auditan URLs públicas http(s) en los puertos 80/443; se bloquean `localhost`,
+  IPs privadas y redirecciones hacia ellas.
 
 ## IA gratuita (opcional)
 Sin configurar nada, la API funciona solo con reglas. Para activar la IA en `.env`:
@@ -61,8 +101,31 @@ Solo se envían a la IA datos públicos del negocio que vienen de OpenStreetMap.
 - Las búsquedas repetidas se sirven desde caché en memoria durante `SEARCH_CACHE_TTL_SECONDS` (24 h por defecto).
 - `NOMINATIM_USER_AGENT` debe llevar un contacto real; si sigue el de ejemplo, la API lo avisa en el log.
 
+## Interfaz web (Streamlit, gratis)
+Con el backend encendido, en otra terminal:
+
+```bash
+cd frontend
+python -m venv .venv
+# Windows: .venv\\Scripts\\Activate.ps1
+pip install -r requirements.txt
+streamlit run streamlit_app.py
+```
+
+Se abre en http://localhost:8501. Si el backend no está en `http://localhost:8000`,
+define `LEADHUNTER_API_URL` o cámbialo en la barra lateral. Con Docker: `docker compose up`
+levanta la API (8000) y la interfaz (8501).
+
+- **Buscar**: distrito, rubro y máximo; tabla ordenada por potencial, mapa y botón para guardar
+  los seleccionados o todos. Con IA activada genera borradores de mensaje (no se envían solos).
+- **Mis leads**: contadores por estado, cambiar estado y notas en la tabla y auditar la web de un lead.
+- **Auditar web**: revisión rápida de cualquier sitio público.
+
+Sin Supabase los leads viven en memoria. Con Supabase, la barra lateral pide iniciar sesión
+(usuario creado en Supabase → Authentication → Users) y elegir o crear la empresa.
+
 ## Límites de esta entrega
-Todavía no incluye frontend React, integración Google Places/Apify/Hunter,
+Todavía no incluye frontend React (hay interfaz Streamlit), integración Google Places/Apify/Hunter,
 notificaciones Telegram reales ni contacto automático. La puntuación es una heurística transparente,
 no una probabilidad de contratación. Los datos de OpenStreetMap pueden estar incompletos.
 

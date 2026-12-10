@@ -29,10 +29,7 @@ async def run_prospect_pipeline(
     graph = prospect_graph if llm is None else build_graph(
         llm, max_ai_prospects=min(settings.llm_max_prospects, limit),
     )
-    result = await graph.ainvoke({
-        "raw_prospects": unique,
-        "prospects": normalized,
-    })
+    result = await graph.ainvoke({"prospects": normalized})
     prospects = []
     for item in result.get("prospects", [])[:limit]:
         if not isinstance(item, DomainProspect) or item.evaluation is None:
@@ -52,6 +49,8 @@ async def run_prospect_pipeline(
             data_confidence_score=item.evaluation.data_confidence_score,
             recommended_services=list(item.evaluation.recommended_services),
             opportunity_summary=item.evaluation.opportunity_summary,
+            score_reasons=list(item.evaluation.potential_reasons),
+            missing_data=list(item.evaluation.confidence.missing_information),
             evidence=[
                 SourceEvidence(
                     source_name=evidence.source_name,

@@ -1,0 +1,102 @@
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from app.core.dependencies import (
+    get_access_context,
+    get_lead_repository,
+    get_web_auditor,
+)
+from app.integrations.supabase_rest import SupabaseAuthError, SupabaseError
+from app.repositories.errors import RepositoryNotFoundError
+from app.schemas.lead import (
+    Lead,
+    LeadListResponse,
+    LeadStatus,
+    LeadUpdate,
+    SaveLeadsRequest,
+    SaveLeadsResponse,
+)
+from app.services.web_audit import UnsafeUrlError
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/leads", tags=["leads"])
+
+
+def _storage_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, SupabaseAuthError):
+        return HTTPException(status_code=403, detail="Sin permiso para esta empresa o el token venció.")
+    logger.warning("Lead storage failed: error_type=%s", type(exc).__name__)
+    return HTTPException(status_code=502, detail="No se pudo acceder a la base de datos.")
+
+
+@router.post("", response_model=SaveLeadsResponse)
+async def save_leads(
+    payload: SaveLeadsRequest,
+    repository=Depends(get_lead_repository),  # noqa: B008
+    ctx=Depends(get_access_context),  # noqa: B008
+):
+    try:
+        saved = await repository.save(ctx, payload.prospects)
+    except SupabaseError as exc:
+        raise _storage_error(exc) from exc
+    return SaveLeadsResponse(saved=saved, storage=repository.storage)
+
+
+@router.get("", response_model=LeadListResponse)
+async def list_leads(
+    status: LeadStatus | None = None,
+    district: str | None = Query(default=None, max_length=80),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    repository=Depends(get_lead_repository),  # noqa: B008
+    ctx=Depends(get_access_context),  # noqa: B008
+):
+    try:
+        leads = await repository.list(ctx, status=status, district=district, limit=limit, offset=offset)
+    except SupabaseError as exc:
+        raise _storage_error(exc) from exc
+    return LeadListResponse(total=len(leads), leads=leads, storage=repository.storage)
+
+
+@router.patch("/{external_id}", response_model=Lead)
+async def update_lead(
+    external_id: str,
+    changes: LeadUpdate,
+    repository=Depends(get_lead_repository),  # noqa: B008
+    ctx=Depends(get_access_context),  # noqa: B008
+):
+    if not changes.model_fields_set:
+        raise HTTPException(status_code=422, detail="Indica lead_status o lead_notes.")
+    try:
+        return await repository.update(ctx, external_id, changes)
+    except RepositoryNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="No existe ese lead o no tienes permiso para editarlo.") from exc
+    except SupabaseError as exc:
+        raise _storage_error(exc) from exc
+
+
+@router.post("/{external_id}/audit", response_model=Lead)
+async def audit_lead_website(
+    external_id: str,
+    repository=Depends(get_lead_repository),  # noqa: B008
+    ctx=Depends(get_access_context),  # noqa: B008
+    auditor=Depends(get_web_auditor),  # noqa: B008
+):
+    """Audit the lead's website and store the result with the lead."""
+    try:
+        lead = await repository.get(ctx, external_id)
+        if lead is None:
+            raise HTTPException(status_code=404, detail="No existe ese lead.")
+        if not lead.website:
+            raise HTTPException(status_code=422, detail="Este lead no tiene sitio web registrado.")
+        try:
+            audit = await auditor.audit(lead.website)
+        except UnsafeUrlError as exc:
+            raise HTTPException(status_code=422, detail="El sitio web del lead no es una URL pública válida.") from exc
+        return await repository.save_audit(ctx, external_id, audit)
+    except RepositoryNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="No existe ese lead.") from exc
+    except SupabaseError as exc:
+        raise _storage_error(exc) from exc

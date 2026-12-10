@@ -58,6 +58,8 @@ def test_search_success_contract_with_simulated_provider(client):
     assert 0 <= prospect["potential_score"] <= 100
     assert 0 <= prospect["data_confidence_score"] <= 100
     assert prospect["evidence"][0]["source_name"] == "OpenStreetMap"
+    assert prospect["score_reasons"][0].startswith("Base por ser un negocio")
+    assert prospect["missing_data"] == []
 
 
 @pytest.mark.parametrize(

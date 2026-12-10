@@ -1,66 +1,19 @@
-from datetime import UTC, datetime
-from typing import TypedDict
-
 from langgraph.graph import END, START, StateGraph
 
-from app.agents.state import AgentState, ScoredProspect
+from app.agents.state import AgentState
 from app.domain.prospects.entities import Prospect
-from app.domain.prospects.normalization import normalize_discovery_record
 from app.domain.prospects.scoring import score_prospect
 from app.services.ai_insights import enrich_top_prospects
-from app.services.discovery import DiscoveryRecord
 from app.services.llm import LLMProvider
 
 
-# Legacy export retained for callers that imported the original state contract.
-class ProspectState(TypedDict, total=False):
-    raw_prospects: list[DiscoveryRecord]
-    prospects: list[Prospect] | list[ScoredProspect]
-    status: str
-
-
-def _to_legacy_record(prospect: Prospect) -> ScoredProspect:
-    evaluation = prospect.evaluation
-    if evaluation is None:
-        raise ValueError("Scored prospect evaluation is required")
-    return {
-        "external_id": prospect.external_id,
-        "name": prospect.name,
-        "category": prospect.category,
-        "address": prospect.location.address,
-        "district": prospect.location.district,
-        "latitude": prospect.location.latitude,
-        "longitude": prospect.location.longitude,
-        "phone": prospect.contact.phone,
-        "email": prospect.contact.email,
-        "website": prospect.digital_presence.website,
-        "potential_score": evaluation.potential_score,
-        "data_confidence_score": evaluation.data_confidence_score,
-        "recommended_services": list(evaluation.recommended_services),
-        "opportunity_summary": evaluation.opportunity_summary,
-        "source_url": prospect.evidence[0].source_url if prospect.evidence else None,
-    }
-
-
 def scoring_node(state: AgentState) -> AgentState:
-    if "prospects" in state:
-        prospects = state["prospects"]
-        if not prospects:
-            return {"prospects": [], "status": "scored"}
-    else:
-        now = datetime.now(UTC)
-        prospects = [
-            normalize_discovery_record(source, "", observed_at=now)
-            for source in state.get("raw_prospects", [])
-        ]
-        scored = [_to_legacy_record(score_prospect(prospect)) for prospect in prospects]
-        scored.sort(key=lambda p: (p["potential_score"], p["data_confidence_score"]), reverse=True)
-        return {"prospects": scored, "status": "scored"}
-
+    """Score normalized domain prospects with the transparent rule-based heuristic."""
+    prospects = state.get("prospects", [])
     if not all(isinstance(prospect, Prospect) for prospect in prospects):
-        raise ValueError("Prospect state must contain domain prospects")
-    scored = [score_prospect(prospect) for prospect in prospects]
-    return {"prospects": scored, "status": "scored"}
+        raise ValueError("Prospect state must contain normalized domain prospects")
+    return {"prospects": [score_prospect(prospect) for prospect in prospects], "status": "scored"}
+
 
 def make_insights_node(llm: LLMProvider, max_prospects: int):
     async def insights_node(state: AgentState) -> AgentState:

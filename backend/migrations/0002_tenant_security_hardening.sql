@@ -28,11 +28,27 @@ begin
     end if;
     create role leadhunter_fn_owner
         nologin noinherit nosuperuser nocreatedb nocreaterole noreplication bypassrls;
+    -- On Supabase the migration role is not a superuser: it needs SET on the new role
+    -- to transfer function ownership below. The SET option is revoked before commit.
+    execute pg_catalog.format(
+        'grant leadhunter_fn_owner to %I with set true, inherit false', current_user
+    );
 end;
 $$;
 
-alter role leadhunter_fn_owner
-    nologin noinherit nosuperuser nocreatedb nocreaterole noreplication bypassrls;
+-- ALTER ROLE with these attributes needs a superuser on Supabase; verify them instead.
+do $$
+begin
+    if not exists (
+        select 1 from pg_catalog.pg_roles
+        where rolname = 'leadhunter_fn_owner'
+          and not rolcanlogin and not rolinherit and not rolsuper and not rolcreatedb
+          and not rolcreaterole and not rolreplication and rolbypassrls
+    ) then
+        raise exception 'leadhunter_fn_owner does not have the expected attributes';
+    end if;
+end;
+$$;
 revoke leadhunter_fn_owner from anon, authenticated, service_role;
 
 create schema if not exists private authorization postgres;
@@ -1003,6 +1019,12 @@ revoke all on function private.prevent_tenant_id_change(),
 
 -- CREATE is needed only while this migration creates and transfers the functions.
 revoke create on schema private from leadhunter_fn_owner;
+-- The migration role keeps no ability to act as the definer role.
+do $$
+begin
+    execute pg_catalog.format('revoke set option for leadhunter_fn_owner from %I', current_user);
+end;
+$$;
 
 do $$
 declare

@@ -36,8 +36,19 @@ begin
 end;
 $$;
 
-alter role leadhunter_fn_owner
-    nologin noinherit nosuperuser nocreatedb nocreaterole noreplication bypassrls;
+-- ALTER ROLE with these attributes needs a superuser on Supabase; verify them instead.
+do $$
+begin
+    if not exists (
+        select 1 from pg_catalog.pg_roles
+        where rolname = 'leadhunter_fn_owner'
+          and not rolcanlogin and not rolinherit and not rolsuper and not rolcreatedb
+          and not rolcreaterole and not rolreplication and rolbypassrls
+    ) then
+        raise exception 'leadhunter_fn_owner does not have the expected attributes';
+    end if;
+end;
+$$;
 revoke leadhunter_fn_owner from anon, authenticated, service_role;
 
 create schema if not exists private authorization postgres;

@@ -18,8 +18,13 @@ import httpx
 
 from app.core.config import settings
 from app.schemas.audit import WebAuditResult
+from app.services.contact_extraction import (
+    extract_contacts,
+    find_contact_page,
+    merge_contacts,
+)
 
-AUDITOR_VERSION = "web-audit-v1"
+AUDITOR_VERSION = "web-audit-v2"
 MAX_REDIRECTS = 5
 MAX_BYTES = 1_500_000
 USER_AGENT = "LeadHunterAI-WebAudit/0.1 (+public website check)"
@@ -196,6 +201,18 @@ class WebAuditor:
             return None
         return round(float(score) * 100) if score is not None else None
 
+    async def _contacts(self, html: str, final_url: str):
+        """Contacts on the home page plus, if linked, the site's own contact page."""
+        contacts = extract_contacts(html)
+        contact_page = find_contact_page(html, final_url)
+        if contact_page and contact_page.rstrip("/") != final_url.rstrip("/"):
+            try:
+                _, _, page_html, _ = await self._fetch(contact_page)
+                contacts = merge_contacts(contacts, extract_contacts(page_html))
+            except (httpx.HTTPError, UnicodeError, UnsafeUrlError):
+                pass
+        return contacts
+
     async def audit(self, website: str) -> WebAuditResult:
         url = normalize_url(website)
         await ensure_public_url(url, self._resolver)
@@ -227,6 +244,7 @@ class WebAuditor:
                 "has_contact_form": bool(FORM_PATTERN.search(html)),
                 "social_links": [name for name, pattern in SOCIAL_PATTERNS.items() if pattern.search(html)],
                 "platform": _detect_platform(html),
+                "contacts": await self._contacts(html, final_url),
             })
             if result.reachable and self._pagespeed_enabled:
                 result = result.model_copy(update={"pagespeed_mobile_score": await self._pagespeed(final_url)})

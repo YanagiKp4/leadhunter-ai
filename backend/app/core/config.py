@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     # Website audit: Google PageSpeed Insights works without a key at low volume; a free key raises the quota.
     pagespeed_enabled: bool = False
     pagespeed_api_key: SecretStr | None = None
+    # Google Places API (New), optional: phone, website, hours and rating from Google Maps.
+    # Billing account required; Text Search Enterprise has a free monthly cap (1,000 calls as of 2026-12).
+    google_places_api_key: SecretStr | None = None
+    google_places_monthly_limit: int = 900
+    google_places_include_reviews: bool = False
+    google_places_usage_path: str = ".cache/google_places_usage.json"
     telegram_bot_token: SecretStr | None = None
     telegram_chat_id: str | None = None
     model_config = SettingsConfigDict(

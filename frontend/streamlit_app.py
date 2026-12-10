@@ -15,10 +15,12 @@ from api_client import ApiError, LeadHunterClient
 from ui_helpers import (
     AUDIT_LABELS,
     audit_rows,
+    contact_rows,
     lead_changes,
     leads_frame,
     map_points,
     prospects_frame,
+    whatsapp_link,
 )
 
 DEFAULT_API_URL = os.getenv("LEADHUNTER_API_URL", "http://localhost:8000")
@@ -34,6 +36,8 @@ def _state() -> Any:
     ss.setdefault("email", None)
     ss.setdefault("tenant_id", None)
     ss.setdefault("search_result", None)
+    ss.setdefault("sender_name", "")
+    ss.setdefault("sender_business", "")
     return ss
 
 
@@ -76,9 +80,15 @@ def sidebar() -> dict[str, Any] | None:
             _supabase_account(meta)
 
         st.divider()
+        st.subheader("Tus datos para los mensajes")
+        ss.sender_name = st.text_input("Tu nombre", value=ss.sender_name)
+        ss.sender_business = st.text_input("Tu marca o agencia (opcional)", value=ss.sender_business)
+
+        st.divider()
         st.caption(
             "IA: " + ("activada" if meta["llm_enabled"] else "desactivada (LLM_PROVIDER=none)")
             + " · PageSpeed: " + ("sí" if meta["pagespeed_enabled"] else "no")
+            + " · Google Places: " + ("sí" if meta.get("google_places_enabled") else "no")
         )
     return meta
 
@@ -303,25 +313,82 @@ def leads_tab(meta: dict[str, Any]) -> None:
             st.success("Cambios guardados.")
             st.rerun()
 
-    with_web = {lead["external_id"]: lead for lead in leads if lead.get("website")}
-    with st.expander("Auditar la web de un lead"):
-        if not with_web:
-            st.caption("Ninguno de estos leads tiene sitio web registrado.")
-            return
-        chosen = st.selectbox(
-            "Lead", list(with_web), format_func=lambda i: f"{with_web[i]['name']} · {with_web[i]['website']}",
-        )
-        if st.button("Auditar y guardar resultado"):
-            with st.spinner("Revisando el sitio…"):
-                try:
-                    lead = client().audit_lead(chosen)
-                except ApiError as exc:
-                    show_error(exc)
-                    return
+    st.divider()
+    lead_detail(meta, leads)
+
+
+def lead_detail(meta: dict[str, Any], leads: list[dict[str, Any]]) -> None:
+    """Ficha de un lead: contactos públicos, auditoría web y análisis de venta con mensaje."""
+    ss = _state()
+    st.subheader("Ficha del lead")
+    by_id = {lead["external_id"]: lead for lead in leads}
+    chosen = st.selectbox(
+        "Lead", list(by_id), format_func=lambda i: f"{by_id[i]['name']} · {by_id[i]['district']}", key="lead_detail",
+    )
+    lead = by_id[chosen]
+    api = client()
+
+    col_contacts, col_audit, col_brief = st.columns(3)
+    if col_contacts.button("🔍 Buscar contactos", width="stretch", help="Google Maps (si hay clave) y su web"):
+        with st.spinner("Buscando datos públicos del negocio…"):
+            try:
+                lead = api.enrich_lead(chosen)
+            except ApiError as exc:
+                show_error(exc)
+    website = lead.get("website") or (lead.get("enrichment") or {}).get("website")
+    if col_audit.button("🌐 Auditar web", width="stretch", disabled=not website):
+        with st.spinner("Revisando el sitio…"):
+            try:
+                lead = api.audit_lead(chosen)
+            except ApiError as exc:
+                show_error(exc)
+    brief_help = "Con IA" if meta["llm_enabled"] else "Sin IA se usa una plantilla"
+    if col_brief.button("🧠 Analizar y crear mensaje", width="stretch", type="primary", help=brief_help):
+        with st.spinner("Analizando el negocio y redactando el mensaje…"):
+            try:
+                lead = api.sales_brief(chosen, ss.sender_name.strip(), ss.sender_business.strip())
+            except ApiError as exc:
+                show_error(exc)
+
+    enrichment = lead.get("enrichment")
+    if enrichment:
+        with st.expander("📇 Contactos públicos", expanded=True):
+            st.table(pd.DataFrame(contact_rows(enrichment), columns=["Dato", "Valor"]))
+            for note in enrichment.get("notes") or []:
+                st.caption(note)
+            place = enrichment.get("place") or {}
+            for review in place.get("reviews") or []:
+                st.caption(f"«{review['text']}» ({review.get('rating') or '?'}★, {review.get('when') or ''})")
+    else:
+        st.caption("Pulsa «Buscar contactos» para traer teléfono, WhatsApp, correo y redes públicas.")
+
+    if lead.get("last_audit"):
+        with st.expander("🌐 Última auditoría web"):
             show_audit(lead["last_audit"])
-        elif with_web[chosen].get("last_audit"):
-            st.caption("Última auditoría guardada:")
-            show_audit(with_web[chosen]["last_audit"])
+
+    brief = lead.get("sales_brief")
+    if not brief:
+        st.caption("Pulsa «Analizar y crear mensaje» para saber de qué trata el negocio y cómo abordarlo.")
+        return
+    origin = "IA" if brief["generated_by"] == "ia" else "plantilla"
+    st.markdown(f"#### De qué trata el negocio  \n{brief['business_summary']}")
+    col1, col2 = st.columns(2)
+    col1.metric("Situación digital", brief["situation_label"])
+    col2.markdown(f"**Qué ofrecerle:** {brief['recommended_offer']}")
+    for point in brief.get("talking_points") or []:
+        st.write(f"• {point}")
+    whatsapp_text = st.text_area("Mensaje de WhatsApp (edítalo antes de enviar)", value=brief["whatsapp_message"],
+                                 height=150, key=f"wa_{chosen}_{brief['created_at']}")
+    numbers = (enrichment or {}).get("whatsapp_numbers") or []
+    for number in numbers[:2]:
+        st.link_button(f"Abrir WhatsApp con +{number}", whatsapp_link(number, whatsapp_text))
+    if not numbers:
+        st.caption("No se encontró un WhatsApp del negocio: copia el mensaje y úsalo por sus redes o por llamada.")
+    with st.expander("Correo y guion de llamada"):
+        st.text_input("Asunto", value=brief["email_subject"], key=f"subj_{chosen}_{brief['created_at']}")
+        st.text_area("Correo", value=brief["email_body"], height=220, key=f"mail_{chosen}_{brief['created_at']}")
+        st.text_area("Para empezar una llamada", value=brief["call_opener"], height=100, key=f"call_{chosen}_{brief['created_at']}")
+    st.caption(f"Generado con {origin}. {brief['notice']}")
 
 
 # -- audit tab ----------------------------------------------------------------------

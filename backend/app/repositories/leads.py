@@ -7,6 +7,7 @@ from typing import ClassVar, Protocol, runtime_checkable
 from app.integrations.supabase_rest import SupabaseRest
 from app.repositories.errors import RepositoryNotFoundError
 from app.schemas.audit import WebAuditResult
+from app.schemas.enrichment import LeadEnrichment, SalesBrief
 from app.schemas.lead import LEAD_STATUS_LABELS, Lead, LeadUpdate
 from app.schemas.prospect import Prospect
 
@@ -17,6 +18,8 @@ PROSPECT_COLUMNS = (
 
 
 SCORING_VERSION = "rules-v1"
+ENRICHMENT_SOURCE = "lead_enrichment"
+SALES_BRIEF_SOURCE = "ai_sales_brief"
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +53,12 @@ class LeadRepository(Protocol):
         ...
 
     async def save_audit(self, ctx: AccessContext, external_id: str, audit: WebAuditResult) -> Lead:
+        ...
+
+    async def save_enrichment(self, ctx: AccessContext, external_id: str, enrichment: LeadEnrichment) -> Lead:
+        ...
+
+    async def save_sales_brief(self, ctx: AccessContext, external_id: str, brief: SalesBrief) -> Lead:
         ...
 
 
@@ -87,6 +96,8 @@ class InMemoryLeadRepository:
                     "lead_notes": existing.lead_notes,
                     "lead_status_updated_at": existing.lead_status_updated_at,
                     "last_audit": existing.last_audit,
+                    "enrichment": existing.enrichment,
+                    "sales_brief": existing.sales_brief,
                 })
             self._items[key] = _with_label(fresh)
         return len(prospects)
@@ -126,6 +137,19 @@ class InMemoryLeadRepository:
         self._items[key] = self._items[key].model_copy(update={"last_audit": audit})
         return self._items[key]
 
+    async def save_enrichment(self, ctx: AccessContext, external_id: str, enrichment: LeadEnrichment) -> Lead:
+        return self._set(ctx, external_id, enrichment=enrichment)
+
+    async def save_sales_brief(self, ctx: AccessContext, external_id: str, brief: SalesBrief) -> Lead:
+        return self._set(ctx, external_id, sales_brief=brief)
+
+    def _set(self, ctx: AccessContext, external_id: str, **update) -> Lead:
+        key = (ctx.tenant_id, external_id)
+        if key not in self._items:
+            raise RepositoryNotFoundError("lead not found")
+        self._items[key] = self._items[key].model_copy(update=update)
+        return self._items[key]
+
 
 class SupabaseLeadRepository:
     """Stores leads in Supabase through PostgREST with the user's own token (RLS enforced)."""
@@ -134,13 +158,20 @@ class SupabaseLeadRepository:
     _SELECT = (
         ",".join((*PROSPECT_COLUMNS, "lead_status", "lead_notes", "lead_status_updated_at"))
         + ",prospect_scores(potential_score,data_confidence_score,recommended_services,"
-        "opportunity_summary,evaluated_at),digital_audits(findings,checked_at)"
+        "opportunity_summary,evaluated_at),digital_audits(findings,checked_at),"
+        "prospect_sources(metadata,observed_at),research_observations(metadata,observed_at)"
     )
     _EMBED_ORDER: ClassVar[dict[str, str]] = {
         "prospect_scores.order": "evaluated_at.desc",
         "prospect_scores.limit": "1",
         "digital_audits.order": "checked_at.desc",
         "digital_audits.limit": "1",
+        "prospect_sources.source_name": f"eq.{ENRICHMENT_SOURCE}",
+        "prospect_sources.order": "observed_at.desc",
+        "prospect_sources.limit": "1",
+        "research_observations.source_name": f"eq.{SALES_BRIEF_SOURCE}",
+        "research_observations.order": "observed_at.desc",
+        "research_observations.limit": "1",
     }
 
     def __init__(self, client: SupabaseRest) -> None:
@@ -227,7 +258,7 @@ class SupabaseLeadRepository:
         ) or []
         return self._to_lead(rows[0]) if rows else None
 
-    async def save_audit(self, ctx: AccessContext, external_id: str, audit: WebAuditResult) -> Lead:
+    async def _prospect_id(self, ctx: AccessContext, external_id: str) -> str:
         rows = await self._client.rest(
             "GET", "prospects",
             access_token=ctx.access_token,
@@ -235,12 +266,58 @@ class SupabaseLeadRepository:
         ) or []
         if not rows:
             raise RepositoryNotFoundError("lead not found")
+        return rows[0]["id"]
+
+    async def _reload(self, ctx: AccessContext, external_id: str) -> Lead:
+        lead = await self.get(ctx, external_id)
+        if lead is None:
+            raise RepositoryNotFoundError("lead not found")
+        return lead
+
+    async def save_enrichment(self, ctx: AccessContext, external_id: str, enrichment: LeadEnrichment) -> Lead:
+        prospect_id = await self._prospect_id(ctx, external_id)
+        place = enrichment.place
+        await self._client.rest(
+            "POST", "prospect_sources",
+            access_token=ctx.access_token,
+            json={
+                "tenant_id": ctx.tenant_id,
+                "prospect_id": prospect_id,
+                "source_name": ENRICHMENT_SOURCE,
+                "source_url": (place.google_maps_url if place else None) or enrichment.website,
+                "external_source_id": place.place_id if place else None,
+                "observed_at": enrichment.enriched_at.isoformat(),
+                "metadata": enrichment.model_dump(mode="json"),
+            },
+            prefer="return=minimal",
+        )
+        return await self._reload(ctx, external_id)
+
+    async def save_sales_brief(self, ctx: AccessContext, external_id: str, brief: SalesBrief) -> Lead:
+        prospect_id = await self._prospect_id(ctx, external_id)
+        await self._client.rest(
+            "POST", "research_observations",
+            access_token=ctx.access_token,
+            json={
+                "tenant_id": ctx.tenant_id,
+                "prospect_id": prospect_id,
+                "source_name": SALES_BRIEF_SOURCE,
+                "finding": brief.business_summary,
+                "observed_at": brief.created_at.isoformat(),
+                "metadata": brief.model_dump(mode="json"),
+            },
+            prefer="return=minimal",
+        )
+        return await self._reload(ctx, external_id)
+
+    async def save_audit(self, ctx: AccessContext, external_id: str, audit: WebAuditResult) -> Lead:
+        prospect_id = await self._prospect_id(ctx, external_id)
         await self._client.rest(
             "POST", "digital_audits",
             access_token=ctx.access_token,
             json={
                 "tenant_id": ctx.tenant_id,
-                "prospect_id": rows[0]["id"],
+                "prospect_id": prospect_id,
                 "website": audit.website,
                 "findings": audit.model_dump(mode="json"),
                 "checked_at": audit.checked_at.isoformat(),
@@ -248,15 +325,14 @@ class SupabaseLeadRepository:
             },
             prefer="return=minimal",
         )
-        lead = await self.get(ctx, external_id)
-        if lead is None:
-            raise RepositoryNotFoundError("lead not found")
-        return lead
+        return await self._reload(ctx, external_id)
 
     @staticmethod
     def _to_lead(row: dict) -> Lead:
         scores = row.pop("prospect_scores", None) or []
         audits = row.pop("digital_audits", None) or []
+        enrichment = _latest_model(row.pop("prospect_sources", None), LeadEnrichment)
+        brief = _latest_model(row.pop("research_observations", None), SalesBrief)
         latest = scores[0] if scores else {}
         last_audit = None
         if audits and isinstance(audits[0].get("findings"), dict):
@@ -271,5 +347,17 @@ class SupabaseLeadRepository:
             recommended_services=latest.get("recommended_services") or [],
             opportunity_summary=latest.get("opportunity_summary"),
             last_audit=last_audit,
+            enrichment=enrichment,
+            sales_brief=brief,
         )
         return _with_label(lead)
+
+
+def _latest_model(rows: list | None, model):
+    """Parse the newest embedded row's metadata; stored data that no longer parses is ignored."""
+    if not rows or not isinstance(rows[0].get("metadata"), dict):
+        return None
+    try:
+        return model(**rows[0]["metadata"])
+    except ValueError:
+        return None

@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.schemas.enrichment import WebsiteContacts
+
 
 class WebAuditRequest(BaseModel):
     website: str = Field(min_length=4, max_length=500, examples=["https://ejemplo.pe"])
@@ -21,6 +23,7 @@ class WebAuditResult(BaseModel):
     has_contact_form: bool | None = None
     social_links: list[str] = Field(default_factory=list)
     platform: str | None = None
+    contacts: WebsiteContacts = Field(default_factory=WebsiteContacts)
     pagespeed_mobile_score: int | None = None
     findings: list[str] = Field(default_factory=list)
     recommended_services: list[str] = Field(default_factory=list)

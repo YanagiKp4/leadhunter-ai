@@ -76,6 +76,27 @@ se pausa tras 7 días sin actividad.
 - Por seguridad solo se auditan URLs públicas http(s) en los puertos 80/443; se bloquean `localhost`,
   IPs privadas y redirecciones hacia ellas.
 
+## Contactos del negocio y mensaje de venta
+
+En «Mis leads» → «Ficha del lead»:
+
+- **Buscar contactos** (`POST /api/v1/leads/{id}/enrich`): junta los datos públicos del negocio.
+  - Su **web**: correos (`mailto:` y texto), teléfonos (`tel:`), WhatsApp (`wa.me`, `api.whatsapp.com`) y redes
+    sociales, en la portada y en su página de contacto. Gratis. También guarda la auditoría web.
+  - **Google Maps (opcional)** con `GOOGLE_PLACES_API_KEY`: teléfono, web, horario, rating y, si
+    `GOOGLE_PLACES_INCLUDE_REVIEWS=true`, hasta 3 reseñas (sin nombres de autores). Una consulta por lead;
+    se descarta el resultado si el nombre no coincide o está a más de 500 m. Un contador mensual
+    (`.cache/google_places_usage.json`) corta en `GOOGLE_PLACES_MONTHLY_LIMIT` (900) para no pasar el
+    gratis (1.000 consultas/mes del SKU Text Search Enterprise en dic. 2026).
+- **Analizar y crear mensaje** (`POST /api/v1/leads/{id}/sales-brief`): explica de qué trata el negocio, su
+  situación digital (sin web, solo redes, web caída, web con problemas…), qué ofrecerle (one page, carta
+  digital, catálogo, reservas, rediseño…) y redacta WhatsApp, correo y guion de llamada. Con IA (Groq/Ollama)
+  o, sin IA, con una plantilla. Nada se envía solo: el botón de WhatsApp abre el chat con el texto y tú lo envías.
+
+Se guarda en tablas que ya existían (sin migración nueva): contactos en `prospect_sources`
+(`source_name = 'lead_enrichment'`) y el análisis en `research_observations` (`'ai_sales_brief'`).
+Solo se usan datos que el propio negocio publica, para contacto comercial (Ley 29733).
+
 ## IA gratuita (opcional)
 Sin configurar nada, la API funciona solo con reglas. Para activar la IA en `.env`:
 

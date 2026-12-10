@@ -34,7 +34,33 @@ Categorías iniciales: `all`, `restaurant`, `shop`, `healthcare`, `office`, `hot
 
 ## Configuración
 Copia `.env.example` a `.env`. Configura `NOMINATIM_USER_AGENT` con un contacto real.
-Supabase, OpenAI y Telegram quedan preparados como integraciones opcionales.
+Supabase (leads) e IA son opcionales; Telegram queda preparado.
+
+## Guardar leads (mini CRM)
+Puedes guardar los prospectos de una búsqueda y llevar su estado de venta:
+`new` (Nuevo), `contacted`, `interested`, `proposal_sent`, `won`, `lost`, `discarded`.
+
+- `POST /api/v1/leads` con `{"prospects": [...]}` (los de la respuesta de búsqueda). Si ya existían, se
+  actualizan sus datos y su puntaje, pero se conserva su estado y notas.
+- `GET /api/v1/leads?status=contacted&district=Los Olivos` lista los leads.
+- `PATCH /api/v1/leads/{external_id}` con `{"lead_status": "contacted", "lead_notes": "..."}`.
+
+**Sin Supabase** los leads se guardan en memoria (se pierden al reiniciar), útil para probar.
+
+**Con Supabase (plan gratis):**
+1. Crea un proyecto en https://supabase.com y en el SQL Editor ejecuta, en orden,
+   `backend/migrations/0001_initial_schema.sql`, `0002_tenant_security_hardening.sql` y `0003_lead_pipeline.sql`.
+2. En `.env` pon `SUPABASE_URL`, `SUPABASE_ANON_KEY` (clave publishable/anon) y, solo en el backend,
+   `SUPABASE_SERVICE_ROLE_KEY` (secret). `GET /health/db` confirma que el esquema quedó en `ready`.
+3. Crea tu usuario en Supabase (Authentication → Users), luego:
+   - `POST /api/v1/auth/login` con tu correo y contraseña → `access_token`.
+   - `POST /api/v1/tenants` con `{"name": "Mi Agencia", "slug": "mi-agencia"}` y
+     `Authorization: Bearer <access_token>` → devuelve el `id` de tu empresa.
+4. En las llamadas a `/leads` envía `Authorization: Bearer <access_token>` y `X-Tenant-Id: <id>`.
+
+Las consultas usan el token del usuario, así que las políticas RLS de Supabase deciden qué puede ver y
+editar cada persona (los `viewer` solo leen; nadie ve datos de otra empresa). Ojo: un proyecto gratis
+se pausa tras 7 días sin actividad.
 
 ## IA gratuita (opcional)
 Sin configurar nada, la API funciona solo con reglas. Para activar la IA en `.env`:

@@ -2,7 +2,11 @@
 
 ## Order and lifecycle
 
-Apply `0001_initial_schema.sql` and then `0002_tenant_security_hardening.sql`.
+Apply `0001_initial_schema.sql`, then `0002_tenant_security_hardening.sql`, then
+`0003_lead_pipeline.sql`. 0003 requires the marker in `ready`, is idempotent,
+and adds `lead_status`, `lead_notes` and a trigger-maintained
+`lead_status_updated_at` to `public.prospects`; existing grants and RLS
+policies on that table already cover the new columns.
 These are separate transactions: 0001 commits the initial schema in a locked
 state, and 0002 performs the security hardening and commits the transition to
 `ready`. They are not atomic as a pair. The migrations expect the Supabase Auth

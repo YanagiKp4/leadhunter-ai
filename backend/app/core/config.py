@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     nominatim_user_agent: str = "LeadHunterAI/0.1 (contact: configure-me@example.com)"
     search_max_results: int = 50
     search_timeout_seconds: int = 45
+    # OSM usage policy: at most 1 Nominatim request per second, cache results.
+    nominatim_min_interval_seconds: float = 1.1
+    geocode_cache_path: str = ".cache/geocode.json"
+    search_cache_ttl_seconds: int = 86400
     supabase_url: str | None = None
     supabase_anon_key: str | None = None
     supabase_service_role_key: SecretStr | None = None

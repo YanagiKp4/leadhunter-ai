@@ -36,6 +36,14 @@ Categorías iniciales: `all`, `restaurant`, `shop`, `healthcare`, `office`, `hot
 Copia `.env.example` a `.env`. Configura `NOMINATIM_USER_AGENT` con un contacto real.
 Supabase, OpenAI y Telegram quedan preparados como integraciones opcionales.
 
+## Uso responsable de OpenStreetMap
+- Solo se aceptan los 43 distritos de Lima Metropolitana (sin tildes ni mayúsculas obligatorias; alias como `SJL`, `SMP`, `Surco`).
+  Un distrito desconocido responde 404 sin llamar a ningún servicio externo.
+- Cada distrito se geocodifica una sola vez con Nominatim y se guarda en `.cache/geocode.json`.
+- Nominatim se llama como máximo una vez cada `NOMINATIM_MIN_INTERVAL_SECONDS` (1,1 s por defecto) y Overpass recibe una consulta a la vez.
+- Las búsquedas repetidas se sirven desde caché en memoria durante `SEARCH_CACHE_TTL_SECONDS` (24 h por defecto).
+- `NOMINATIM_USER_AGENT` debe llevar un contacto real; si sigue el de ejemplo, la API lo avisa en el log.
+
 ## Límites de esta entrega
 Todavía no incluye frontend React, agentes IA conectados a modelos, integración Google Places/Apify/Hunter,
 notificaciones Telegram reales ni contacto automático. La puntuación es una heurística transparente,

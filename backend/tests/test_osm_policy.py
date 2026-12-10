@@ -120,3 +120,19 @@ def test_rate_limiter_spaces_calls():
         return time.monotonic() - start
 
     assert asyncio.run(three_calls()) >= 0.39
+
+
+def test_provider_error_log_names_host_and_status(caplog):
+    import logging
+
+    import httpx
+
+    from app.integrations.osm import _log_provider_error
+
+    request = httpx.Request("GET", "https://nominatim.openstreetmap.org/search")
+    response = httpx.Response(403, request=request)
+    error = httpx.HTTPStatusError("forbidden", request=request, response=response)
+    with caplog.at_level(logging.WARNING, logger="app.integrations.osm"):
+        _log_provider_error(error)
+    assert "host=nominatim.openstreetmap.org status=403" in caplog.text
+    assert "NOMINATIM_USER_AGENT" in caplog.text

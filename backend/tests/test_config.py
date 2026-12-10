@@ -55,3 +55,26 @@ def test_secrets_are_masked_and_safe_summary_excludes_values():
     assert secret not in repr(config)
     assert secret not in str(config.safe_summary())
     assert config.safe_summary()["supabase_configured"] is False
+
+
+def test_env_files_cover_repo_root_and_backend_regardless_of_cwd():
+    from pathlib import Path
+
+    from app.core.config import ENV_FILES
+
+    backend_dir = Path(__file__).resolve().parents[1]
+    assert ENV_FILES[0] == backend_dir.parent / ".env"
+    assert ENV_FILES[1] == backend_dir / ".env"
+    assert ENV_FILES[0].is_absolute() and ENV_FILES[1].is_absolute()
+
+
+def test_settings_read_root_env_file(tmp_path, monkeypatch):
+    from app.core.config import Settings
+
+    root_env = tmp_path / ".env"
+    root_env.write_text("LLM_PROVIDER=groq\nSUPABASE_URL=https://demo.supabase.co\n", encoding="utf-8")
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    loaded = Settings(_env_file=(root_env, tmp_path / "missing.env"))
+    assert loaded.llm_provider == "groq"
+    assert loaded.supabase_url == "https://demo.supabase.co"

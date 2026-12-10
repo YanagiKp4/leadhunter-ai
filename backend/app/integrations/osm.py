@@ -17,6 +17,18 @@ from app.services.discovery import (
 
 logger = logging.getLogger(__name__)
 
+
+def _log_provider_error(exc: httpx.HTTPError) -> None:
+    """Log which OSM host failed and how, without query contents."""
+    try:
+        host = exc.request.url.host
+    except RuntimeError:
+        host = "?"
+    status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+    logger.warning("OSM provider error: host=%s status=%s error_type=%s", host, status, type(exc).__name__)
+    if status in (403, 429):
+        logger.warning("OSM rejected the request: check NOMINATIM_USER_AGENT has a real contact and slow down.")
+
 CATEGORY_FILTERS = {
     "all": ('nwr["shop"]["name"]; nwr["amenity"~"restaurant|cafe|fast_food|bar|pharmacy|clinic|doctors|dentist|bank|fuel|car_repair"]["name"]; ''nwr["office"]["name"]; nwr["craft"]["name"]; nwr["healthcare"]["name"]; ''nwr["tourism"~"hotel|guest_house|hostel"]["name"]; nwr["leisure"~"fitness_centre|sports_centre"]["name"]; '),
     "restaurant": 'nwr["amenity"~"restaurant|cafe|fast_food|bar"]["name"];',
@@ -131,6 +143,7 @@ class OSMDiscoveryProvider:
         except httpx.TimeoutException as exc:
             raise DiscoveryTimeoutError from exc
         except httpx.HTTPError as exc:
+            _log_provider_error(exc)
             raise DiscoveryProviderError from exc
         if not results:
             raise DiscoveryNotFoundError
@@ -174,6 +187,7 @@ class OSMDiscoveryProvider:
         except httpx.TimeoutException as exc:
             raise DiscoveryTimeoutError from exc
         except httpx.HTTPError as exc:
+            _log_provider_error(exc)
             raise DiscoveryProviderError from exc
 
         found = []

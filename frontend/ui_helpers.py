@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 import pandas as pd
 
@@ -27,7 +28,7 @@ PROSPECT_COLUMNS = [
     "Guardar", "Nombre", "Rubro", "Potencial", "Confianza", "Teléfono", "Web", "Dirección", "external_id",
 ]
 LEAD_COLUMNS = [
-    "Nombre", "Distrito", "Estado", "Notas", "Potencial", "Teléfono", "Web", "Auditada", "external_id",
+    "Nombre", "Distrito", "Estado", "Notas", "Potencial", "Teléfono", "Web", "Contactos", "Mensaje", "external_id",
 ]
 
 
@@ -67,9 +68,10 @@ def leads_frame(leads: list[dict[str, Any]], status_labels: dict[str, str]) -> p
             "Estado": status_labels.get(lead["lead_status"], lead["lead_status"]),
             "Notas": lead.get("lead_notes") or "",
             "Potencial": lead.get("potential_score"),
-            "Teléfono": lead.get("phone") or "",
-            "Web": lead.get("website") or None,
-            "Auditada": "Sí" if lead.get("last_audit") else "No",
+            "Teléfono": lead_phone(lead),
+            "Web": lead.get("website") or (lead.get("enrichment") or {}).get("website") or None,
+            "Contactos": "Sí" if lead.get("enrichment") else "No",
+            "Mensaje": "Sí" if lead.get("sales_brief") else "No",
             "external_id": lead["external_id"],
         }
         for lead in leads
@@ -113,3 +115,42 @@ def _fmt(value: Any) -> str:
 def audit_rows(audit: dict[str, Any]) -> list[tuple[str, str]]:
     keys = [k for k in AUDIT_LABELS if k != "checked_at"]
     return [(AUDIT_LABELS[k], _fmt(audit.get(k))) for k in keys]
+
+
+def lead_phone(lead: dict[str, Any]) -> str:
+    """The lead's own phone, or the first one found when enriching it."""
+    phones = (lead.get("enrichment") or {}).get("phones") or []
+    return lead.get("phone") or (phones[0] if phones else "")
+
+
+def whatsapp_link(number: str, text: str = "") -> str:
+    """wa.me link that opens WhatsApp with the text ready; the user still presses send."""
+    link = f"https://wa.me/{''.join(ch for ch in number if ch.isdigit())}"
+    return f"{link}?text={quote(text)}" if text else link
+
+
+SOCIAL_LABELS = {
+    "facebook": "Facebook", "instagram": "Instagram", "tiktok": "TikTok",
+    "youtube": "YouTube", "linkedin": "LinkedIn", "linktr": "Linktree",
+}
+
+
+def contact_rows(enrichment: dict[str, Any]) -> list[tuple[str, str]]:
+    place = enrichment.get("place") or {}
+    rows = [
+        ("Teléfonos", ", ".join(enrichment.get("phones") or []) or "—"),
+        ("WhatsApp", ", ".join("+" + n for n in enrichment.get("whatsapp_numbers") or []) or "—"),
+        ("Correos", ", ".join(enrichment.get("emails") or []) or "—"),
+        ("Web", enrichment.get("website") or "—"),
+    ]
+    for key, url in (enrichment.get("social_links") or {}).items():
+        rows.append((SOCIAL_LABELS.get(key, key.title()), url))
+    if place:
+        if place.get("rating") is not None:
+            rows.append(("Google Maps", f"{place['rating']} ★ ({place.get('user_rating_count') or 0} reseñas)"))
+        if place.get("google_maps_url"):
+            rows.append(("Ficha en Maps", place["google_maps_url"]))
+        if place.get("opening_hours"):
+            rows.append(("Horario", "; ".join(place["opening_hours"])))
+    rows.append(("Fuentes", ", ".join(enrichment.get("sources") or []) or "—"))
+    return rows

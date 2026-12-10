@@ -32,4 +32,5 @@ async def meta(supabase=Depends(get_supabase)):  # noqa: B008
         "storage": "supabase" if supabase is not None else "memory",
         "llm_enabled": settings.llm_provider != "none",
         "pagespeed_enabled": settings.pagespeed_enabled,
+        "google_places_enabled": settings.google_places_api_key is not None,
     }

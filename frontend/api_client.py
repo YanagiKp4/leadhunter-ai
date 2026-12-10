@@ -121,6 +121,15 @@ class LeadHunterClient:
     def audit_lead(self, external_id: str) -> dict[str, Any]:
         return self._request("POST", f"/api/v1/leads/{_path_id(external_id)}/audit")
 
+    def enrich_lead(self, external_id: str) -> dict[str, Any]:
+        return self._request("POST", f"/api/v1/leads/{_path_id(external_id)}/enrich")
+
+    def sales_brief(
+        self, external_id: str, sender_name: str | None = None, sender_business: str | None = None,
+    ) -> dict[str, Any]:
+        payload = {"sender_name": sender_name or None, "sender_business": sender_business or None}
+        return self._request("POST", f"/api/v1/leads/{_path_id(external_id)}/sales-brief", json=payload)
+
 
 def _path_id(external_id: str) -> str:
     # External ids look like "osm:node:123": keep ":" readable and escape anything else.

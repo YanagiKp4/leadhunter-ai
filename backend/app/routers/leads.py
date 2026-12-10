@@ -5,10 +5,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.core.dependencies import (
     get_access_context,
     get_lead_repository,
+    get_llm_provider,
+    get_places_client,
     get_web_auditor,
 )
 from app.integrations.supabase_rest import SupabaseAuthError, SupabaseError
 from app.repositories.errors import RepositoryNotFoundError
+from app.schemas.enrichment import SalesBriefRequest
 from app.schemas.lead import (
     Lead,
     LeadListResponse,
@@ -17,6 +20,8 @@ from app.schemas.lead import (
     SaveLeadsRequest,
     SaveLeadsResponse,
 )
+from app.services.enrichment import enrich_lead
+from app.services.sales_brief import build_sales_brief
 from app.services.web_audit import UnsafeUrlError
 
 logger = logging.getLogger(__name__)
@@ -96,6 +101,50 @@ async def audit_lead_website(
         except UnsafeUrlError as exc:
             raise HTTPException(status_code=422, detail="El sitio web del lead no es una URL pública válida.") from exc
         return await repository.save_audit(ctx, external_id, audit)
+    except RepositoryNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="No existe ese lead.") from exc
+    except SupabaseError as exc:
+        raise _storage_error(exc) from exc
+
+
+@router.post("/{external_id}/enrich", response_model=Lead)
+async def enrich_lead_contacts(
+    external_id: str,
+    repository=Depends(get_lead_repository),  # noqa: B008
+    ctx=Depends(get_access_context),  # noqa: B008
+    auditor=Depends(get_web_auditor),  # noqa: B008
+    places=Depends(get_places_client),  # noqa: B008
+):
+    """Find the lead's public contacts (Google Maps listing if configured, and its website)."""
+    try:
+        lead = await repository.get(ctx, external_id)
+        if lead is None:
+            raise HTTPException(status_code=404, detail="No existe ese lead.")
+        enrichment, audit = await enrich_lead(lead, places=places, auditor=auditor)
+        if audit is not None:
+            await repository.save_audit(ctx, external_id, audit)
+        return await repository.save_enrichment(ctx, external_id, enrichment)
+    except RepositoryNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="No existe ese lead.") from exc
+    except SupabaseError as exc:
+        raise _storage_error(exc) from exc
+
+
+@router.post("/{external_id}/sales-brief", response_model=Lead)
+async def create_sales_brief(
+    external_id: str,
+    payload: SalesBriefRequest | None = None,
+    repository=Depends(get_lead_repository),  # noqa: B008
+    ctx=Depends(get_access_context),  # noqa: B008
+    llm=Depends(get_llm_provider),  # noqa: B008
+):
+    """Explain the business and draft an opening message (never sent automatically)."""
+    try:
+        lead = await repository.get(ctx, external_id)
+        if lead is None:
+            raise HTTPException(status_code=404, detail="No existe ese lead.")
+        brief = await build_sales_brief(lead, lead.enrichment, payload or SalesBriefRequest(), llm)
+        return await repository.save_sales_brief(ctx, external_id, brief)
     except RepositoryNotFoundError as exc:
         raise HTTPException(status_code=404, detail="No existe ese lead.") from exc
     except SupabaseError as exc:

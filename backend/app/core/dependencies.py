@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import Depends, Header, HTTPException
 
 from app.core.config import settings
+from app.integrations.google_places import GooglePlacesClient, build_places_client
 from app.integrations.openai_compatible import build_llm_provider
 from app.integrations.osm import OSMDiscoveryProvider
 from app.integrations.supabase_rest import SupabaseRest
@@ -31,6 +32,11 @@ def get_discovery_provider() -> DiscoveryProvider:
 @lru_cache
 def get_llm_provider() -> LLMProvider | None:
     return build_llm_provider()
+
+
+@lru_cache
+def get_places_client() -> GooglePlacesClient | None:
+    return build_places_client()
 
 
 @lru_cache

@@ -53,3 +53,23 @@ def test_audit_rows_format_values():
     assert rows["Redes sociales"] == "—"
     assert rows["Tiempo de respuesta (ms)"] == "120"
     assert rows["Título"] == "—"
+
+
+def test_lead_phone_and_contacts_from_enrichment():
+    from ui_helpers import contact_rows, lead_phone, whatsapp_link
+
+    enriched = {**lead(1), "phone": None, "enrichment": {
+        "phones": ["+51 987 654 321"], "whatsapp_numbers": ["51987654321"], "emails": ["a@b.pe"],
+        "website": None, "social_links": {"facebook": "https://facebook.com/x"},
+        "place": {"rating": 4.5, "user_rating_count": 20, "google_maps_url": "https://maps.google.com/?cid=1"},
+        "sources": ["Google Maps"],
+    }}
+    assert lead_phone(enriched) == "+51 987 654 321"
+    frame = leads_frame([enriched], LABELS)
+    assert frame.loc[0, "Teléfono"] == "+51 987 654 321"
+    assert frame.loc[0, "Contactos"] == "Sí" and frame.loc[0, "Mensaje"] == "No"
+    rows = dict(contact_rows(enriched["enrichment"]))
+    assert rows["WhatsApp"] == "+51987654321"
+    assert rows["Facebook"] == "https://facebook.com/x"
+    assert rows["Google Maps"] == "4.5 ★ (20 reseñas)"
+    assert whatsapp_link("51987654321", "Hola, ¿qué tal?") == "https://wa.me/51987654321?text=Hola%2C%20%C2%BFqu%C3%A9%20tal%3F"

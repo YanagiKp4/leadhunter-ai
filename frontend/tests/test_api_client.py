@@ -82,3 +82,18 @@ def test_login_returns_token():
         return httpx.Response(200, json={"access_token": "jwt", "token_type": "bearer"})
 
     assert make_client(handler).login("a@b.pe", "pw") == "jwt"
+
+
+def test_enrich_and_sales_brief_calls():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.raw_path.decode(), request.content and json.loads(request.content)))
+        return httpx.Response(200, json={"external_id": "osm:node:1"})
+
+    client = make_client(handler)
+    client.enrich_lead("osm:node:1")
+    client.sales_brief("osm:node:1", "Ana", "")
+
+    assert seen[0] == ("/api/v1/leads/osm:node:1/enrich", b"")
+    assert seen[1] == ("/api/v1/leads/osm:node:1/sales-brief", {"sender_name": "Ana", "sender_business": None})

@@ -5,7 +5,8 @@ MVP inicial de prospección comercial asistida para Lima Metropolitana.
 ## Incluye
 - FastAPI y documentación Swagger.
 - Descubrimiento inicial con OpenStreetMap, Nominatim y Overpass.
-- Normalización, deduplicación por ID externo y puntuación heurística.
+- Normalización, deduplicación por ID externo y por mismo nombre a menos de 75 m (fusiona el nodo y el edificio de OSM del mismo negocio).
+- Puntuación heurística explicada: cada prospecto trae `score_reasons` (de dónde sale cada punto) y `missing_data`.
 - Grafo inicial de LangGraph.
 - Configuración por variables de entorno y Docker.
 - Interfaz web gratuita con Streamlit (`frontend/`).

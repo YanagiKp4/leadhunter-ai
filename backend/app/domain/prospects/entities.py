@@ -16,6 +16,7 @@ class CommercialEvaluation:
     recommended_services: tuple[str, ...]
     opportunity_summary: str
     confidence: ConfidenceEvaluation
+    potential_reasons: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not 0 <= self.potential_score <= 100:

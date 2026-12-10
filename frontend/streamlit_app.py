@@ -213,6 +213,12 @@ def search_tab(meta: dict[str, Any]) -> None:
         chosen = st.selectbox("Negocio", list(names), format_func=names.get, key="detail_choice")
         prospect = next(p for p in prospects if p["external_id"] == chosen)
         st.write(prospect["opportunity_summary"])
+        if prospect.get("score_reasons"):
+            st.markdown(f"**¿Por qué {prospect['potential_score']} de potencial?**")
+            for reason in prospect["score_reasons"]:
+                st.write(f"• {reason}")
+        if prospect.get("missing_data"):
+            st.caption("Datos que faltan: " + ", ".join(prospect["missing_data"]))
         if prospect["recommended_services"]:
             st.write("Servicios sugeridos: " + ", ".join(prospect["recommended_services"]))
         outreach_form(meta, prospect)

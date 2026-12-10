@@ -1,3 +1,6 @@
+import math
+import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 
@@ -9,11 +12,71 @@ from app.domain.prospects.value_objects import (
     PublicContact,
 )
 
+# OSM often maps the same business twice (a node for the shop and a way for its building).
+SAME_PLACE_MAX_METERS = 75.0
+_MERGEABLE_FIELDS = ("category", "address", "phone", "email", "website", "source_url")
+
 
 def deduplicate_records(records: Iterable[Mapping[str, object]]) -> list[Mapping[str, object]]:
-    """Keep the last record for each external ID, preserving dict order."""
-    unique = {record["external_id"]: record for record in records}
-    return list(unique.values())
+    """Drop repeated external IDs (last wins), then merge records of the same named place.
+
+    Two records are the same place when their normalized names match and their coordinates are
+    within SAME_PLACE_MAX_METERS (or, without coordinates, when their normalized addresses match).
+    The most complete record is kept and its empty fields are filled from the duplicate.
+    """
+    by_id = {record["external_id"]: record for record in records}
+    merged: list[dict[str, object]] = []
+    for record in by_id.values():
+        match = next((index for index, kept in enumerate(merged) if _same_place(kept, record)), None)
+        if match is None:
+            merged.append(dict(record))
+        else:
+            merged[match] = _merge(merged[match], record)
+    return merged
+
+
+def _name_key(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    decomposed = unicodedata.normalize("NFKD", value)
+    plain = "".join(char for char in decomposed if not unicodedata.combining(char)).casefold()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", plain).split())
+
+
+def _coords(record: Mapping[str, object]) -> tuple[float, float] | None:
+    lat, lon = record.get("latitude"), record.get("longitude")
+    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+        return float(lat), float(lon)
+    return None
+
+
+def _distance_meters(a: tuple[float, float], b: tuple[float, float]) -> float:
+    lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6_371_000 * math.asin(math.sqrt(h))
+
+
+def _same_place(a: Mapping[str, object], b: Mapping[str, object]) -> bool:
+    name = _name_key(a.get("name"))
+    if not name or name != _name_key(b.get("name")):
+        return False
+    coords_a, coords_b = _coords(a), _coords(b)
+    if coords_a and coords_b:
+        return _distance_meters(coords_a, coords_b) <= SAME_PLACE_MAX_METERS
+    address = _name_key(a.get("address"))
+    return bool(address) and coords_a is None and coords_b is None and address == _name_key(b.get("address"))
+
+
+def _completeness(record: Mapping[str, object]) -> int:
+    return sum(1 for field in (*_MERGEABLE_FIELDS, "latitude") if record.get(field))
+
+
+def _merge(kept: dict[str, object], other: Mapping[str, object]) -> dict[str, object]:
+    primary, secondary = (kept, other) if _completeness(kept) >= _completeness(other) else (dict(other), kept)
+    for field in (*_MERGEABLE_FIELDS, "latitude", "longitude"):
+        if primary.get(field) in (None, "") and secondary.get(field) not in (None, ""):
+            primary[field] = secondary[field]
+    return primary
 
 
 def normalize_discovery_record(

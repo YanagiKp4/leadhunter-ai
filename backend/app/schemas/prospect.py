@@ -29,6 +29,8 @@ class Prospect(BaseModel):
     data_confidence_score: int = Field(ge=0, le=100)
     recommended_services: list[str] = Field(default_factory=list)
     opportunity_summary: str
+    score_reasons: list[str] = Field(default_factory=list)
+    missing_data: list[str] = Field(default_factory=list)
     evidence: list[SourceEvidence] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 

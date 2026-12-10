@@ -56,11 +56,32 @@ def evaluate_confidence(prospect: Prospect) -> ConfidenceEvaluation:
     )
 
 
+BASE_POTENTIAL = 45
+
+
+def evaluate_potential(prospect: Prospect) -> tuple[int, tuple[str, ...]]:
+    """Rule-based commercial potential with one human-readable reason per rule."""
+    potential = BASE_POTENTIAL
+    reasons = [f"Base por ser un negocio con datos públicos (+{BASE_POTENTIAL})"]
+    if prospect.digital_presence.website:
+        reasons.append("Ya tiene sitio web registrado (sin bonificación; conviene auditarlo)")
+    else:
+        potential += 20
+        reasons.append("Sin sitio web registrado: oportunidad digital clara (+20)")
+    if prospect.contact.phone or prospect.contact.email:
+        potential += 10
+        reasons.append("Tiene teléfono o correo para contactarlo (+10)")
+    else:
+        reasons.append("Sin teléfono ni correo públicos (sin bonificación)")
+    if prospect.category not in (None, "business"):
+        potential += 10
+        reasons.append("Rubro identificado (+10)")
+    return min(potential, 100), tuple(reasons)
+
+
 def score_prospect(prospect: Prospect) -> Prospect:
     has_web = bool(prospect.digital_presence.website)
-    has_contact = bool(prospect.contact.phone or prospect.contact.email)
-    potential = 45 + (20 if not has_web else 0) + (10 if has_contact else 0)
-    potential += 10 if prospect.category not in (None, "business") else 0
+    potential, potential_reasons = evaluate_potential(prospect)
 
     confidence = evaluate_confidence(prospect)
     if not has_web:
@@ -78,10 +99,11 @@ def score_prospect(prospect: Prospect) -> Prospect:
     return replace(
         prospect,
         evaluation=CommercialEvaluation(
-            potential_score=min(potential, 100),
+            potential_score=potential,
             data_confidence_score=confidence.score,
             recommended_services=tuple(services),
             opportunity_summary=summary,
             confidence=confidence,
+            potential_reasons=potential_reasons,
         ),
     )

@@ -61,24 +61,6 @@ class AgentError(TypedDict, total=False):
     retryable: bool
 
 
-class ScoredProspect(TypedDict, total=False):
-    external_id: str
-    name: str
-    category: str | None
-    address: str | None
-    district: str
-    latitude: float | None
-    longitude: float | None
-    phone: str | None
-    email: str | None
-    website: str | None
-    potential_score: int
-    data_confidence_score: int
-    recommended_services: list[str]
-    opportunity_summary: str
-    source_url: str | None
-
-
 class AgentState(TypedDict, total=False):
     """Shared LangGraph state and its intentionally empty future stages."""
 
@@ -101,9 +83,8 @@ class AgentState(TypedDict, total=False):
     status: WorkflowStatus
     ai_enriched_count: int
 
-    # Transitional keys kept for the current batch scoring invocation.
-    raw_prospects: list[DiscoveryRecord]
-    prospects: list[Prospect] | list[ScoredProspect]
+    # Batch scoring of a search: normalized domain prospects in, scored prospects out.
+    prospects: list[Prospect]
 
 
 class AgentNode(Protocol):
@@ -142,7 +123,6 @@ def create_initial_state(
         "approval_status": "pending",
         "errors": [],
         "status": "pending",
-        "raw_prospects": [],
         "prospects": [],
     }
 

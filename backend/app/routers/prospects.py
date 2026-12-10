@@ -31,11 +31,24 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/prospects", tags=["prospects"])
 
 
-def _is_district_not_found(error: ValueError) -> bool:
-    return str(error).startswith((
-        "No se encontró el distrito:",
-        "No se obtuvo área de búsqueda para:",
-    ))
+_NOT_FOUND = (404, "No se encontró el distrito solicitado.")
+_TIMEOUT = (504, "El proveedor externo tardó demasiado en responder.")
+_PROVIDER_FAILED = (502, "No se pudo completar la consulta al proveedor externo.")
+_UNEXPECTED = (500, "No se pudo completar la búsqueda.")
+_DISTRICT_ERROR_PREFIXES = ("No se encontró el distrito:", "No se obtuvo área de búsqueda para:")
+
+
+def _search_error(exc: Exception) -> tuple[int, str]:
+    """Map a pipeline failure to a public status and message without leaking internals."""
+    if isinstance(exc, DiscoveryNotFoundError):
+        return _NOT_FOUND
+    if isinstance(exc, ValueError) and str(exc).startswith(_DISTRICT_ERROR_PREFIXES):
+        return _NOT_FOUND
+    if isinstance(exc, (DiscoveryTimeoutError, httpx.TimeoutException, TimeoutError)):
+        return _TIMEOUT
+    if isinstance(exc, (DiscoveryProviderError, httpx.HTTPError)):
+        return _PROVIDER_FAILED
+    return _UNEXPECTED
 
 
 @router.post("/search", response_model=SearchResponse)
@@ -50,36 +63,11 @@ async def search_prospects(
 
     try:
         return await run_prospect_pipeline(payload.district, payload.category, payload.limit, provider, llm)
-    except DiscoveryNotFoundError as exc:
-        logger.warning("Prospect search rejected: error_type=DiscoveryNotFoundError")
-        raise HTTPException(status_code=404, detail="No se encontró el distrito solicitado.") from exc
-    except DiscoveryTimeoutError as exc:
-        logger.warning("Prospect provider timed out: error_type=DiscoveryTimeoutError")
-        raise HTTPException(status_code=504, detail="El proveedor externo tardó demasiado en responder.") from exc
-    except DiscoveryProviderError as exc:
-        logger.warning("Prospect provider failed: error_type=DiscoveryProviderError")
-        raise HTTPException(
-            status_code=502,
-            detail="No se pudo completar la consulta al proveedor externo.",
-        ) from exc
-    except ValueError as exc:
-        if _is_district_not_found(exc):
-            logger.warning("Prospect search rejected: error_type=DistrictNotFound")
-            raise HTTPException(status_code=404, detail="No se encontró el distrito solicitado.") from exc
-        logger.error("Unexpected prospect search failure: error_type=%s", type(exc).__name__)
-        raise HTTPException(status_code=500, detail="No se pudo completar la búsqueda.") from exc
-    except (httpx.TimeoutException, TimeoutError) as exc:
-        logger.warning("Prospect provider timed out: error_type=%s", type(exc).__name__)
-        raise HTTPException(status_code=504, detail="El proveedor externo tardó demasiado en responder.") from exc
-    except httpx.HTTPError as exc:
-        logger.warning("Prospect provider failed: error_type=%s", type(exc).__name__)
-        raise HTTPException(
-            status_code=502,
-            detail="No se pudo completar la consulta al proveedor externo.",
-        ) from exc
     except Exception as exc:
-        logger.error("Unexpected prospect search failure: error_type=%s", type(exc).__name__)
-        raise HTTPException(status_code=500, detail="No se pudo completar la búsqueda.") from exc
+        status_code, detail = _search_error(exc)
+        log = logger.error if status_code == 500 else logger.warning
+        log("Prospect search failed: status=%s error_type=%s", status_code, type(exc).__name__)
+        raise HTTPException(status_code=status_code, detail=detail) from exc
 
 
 @router.post("/outreach-draft", response_model=OutreachDraftResponse)

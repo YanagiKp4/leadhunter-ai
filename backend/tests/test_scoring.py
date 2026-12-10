@@ -1,5 +1,6 @@
 from app.agents.graph import prospect_graph
 
+
 def test_missing_website_is_flagged_as_opportunity():
     result = prospect_graph.invoke({"raw_prospects": [{
         "external_id": "osm:node:1", "name": "Tienda Demo", "category": "shop",

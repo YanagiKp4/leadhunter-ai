@@ -170,3 +170,9 @@ These files only prepare the harness. No Docker container has been started, no
 SQL or migrations have been executed, and no tests have run. PostgreSQL version
 matching, Supabase-specific behavior, and all migration/concurrency assertions
 remain unvalidated until an approved disposable run.
+
+Update: the GitHub Actions workflow (`.github/workflows/ci.yml`) now runs the
+migration lifecycle in a disposable `postgres:16` service container on every
+push: shim, 0001, assertions, 0002, assertions, fixtures. The rollback,
+behavioral RLS, invitation, concurrency, approval and ownership scenarios
+(steps 2 to 7) are still manual.

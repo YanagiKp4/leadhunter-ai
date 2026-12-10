@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 import pytest
+
 from app.agents.graph import prospect_graph
 from app.agents.state import AgentState, create_initial_state, validate_state
 from app.domain.prospects.normalization import normalize_discovery_record

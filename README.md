@@ -76,6 +76,21 @@ se pausa tras 7 días sin actividad.
 - Por seguridad solo se auditan URLs públicas http(s) en los puertos 80/443; se bloquean `localhost`,
   IPs privadas y redirecciones hacia ellas.
 
+## Solo negocios independientes
+
+Por defecto la búsqueda (`independent_only: true`, casilla «Solo negocios independientes») oculta lo que
+ya tiene equipo y web propios:
+
+- rubros corporativos: bancos, cajeros, casas de cambio, grifos, supermercados, tiendas por departamento,
+  centros comerciales, cines, operadores de telefonía…;
+- elementos con `brand:wikidata` o `brand` en OpenStreetMap (así se marcan las cadenas);
+- nombres, marcas u operadores de una lista de cadenas y empresas grandes en Perú (BCP, Interbank, Plaza Vea,
+  Tottus, Tambo+, Inkafarma, Mifarma, KFC, Bembos, Norky's, Primax, Claro…), en `backend/app/domain/prospects/chains.py`;
+- el mismo nombre en 3 o más locales de la misma búsqueda. Con 2 locales no se oculta, pero baja 20 puntos.
+
+Para compensar, se piden más resultados a Overpass (`OVERPASS_MAX_ELEMENTS`, 200). Si desmarcas la casilla,
+las cadenas aparecen con la columna «Tipo» y 40 puntos menos de potencial. ¿Falta una cadena? Añádela a la lista.
+
 ## Contactos del negocio y mensaje de venta
 
 En «Mis leads» → «Ficha del lead»:

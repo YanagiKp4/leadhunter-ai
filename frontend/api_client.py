@@ -74,10 +74,12 @@ class LeadHunterClient:
         return self._request("POST", "/api/v1/tenants", json={"name": name, "slug": slug})
 
     # -- prospects ----------------------------------------------------------------
-    def search(self, district: str, category: str = "all", limit: int = 30) -> dict[str, Any]:
+    def search(
+        self, district: str, category: str = "all", limit: int = 30, independent_only: bool = True,
+    ) -> dict[str, Any]:
         return self._request(
             "POST", "/api/v1/prospects/search",
-            json={"district": district, "category": category, "limit": limit},
+            json={"district": district, "category": category, "limit": limit, "independent_only": independent_only},
         )
 
     def audit_website(self, website: str) -> dict[str, Any]:

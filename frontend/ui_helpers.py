@@ -25,7 +25,7 @@ AUDIT_LABELS: dict[str, str] = {
 }
 
 PROSPECT_COLUMNS = [
-    "Guardar", "Nombre", "Rubro", "Potencial", "Confianza", "Teléfono", "Web", "Dirección", "external_id",
+    "Guardar", "Nombre", "Rubro", "Tipo", "Potencial", "Confianza", "Teléfono", "Web", "Dirección", "external_id",
 ]
 LEAD_COLUMNS = [
     "Nombre", "Distrito", "Estado", "Notas", "Potencial", "Teléfono", "Web", "Contactos", "Mensaje", "external_id",
@@ -38,6 +38,7 @@ def prospects_frame(prospects: list[dict[str, Any]]) -> pd.DataFrame:
             "Guardar": False,
             "Nombre": p["name"],
             "Rubro": p.get("category") or "",
+            "Tipo": "Cadena / empresa grande" if p.get("is_chain") else "Independiente",
             "Potencial": p.get("potential_score"),
             "Confianza": p.get("data_confidence_score"),
             "Teléfono": p.get("phone") or "",

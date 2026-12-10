@@ -2,6 +2,12 @@ from datetime import UTC, datetime
 
 from app.agents.graph import build_graph, prospect_graph
 from app.core.config import settings
+from app.domain.prospects.chains import (
+    CHAIN_SCORE_PENALTY,
+    classify,
+    name_counts,
+    possible_branches,
+)
 from app.domain.prospects.entities import Prospect as DomainProspect
 from app.domain.prospects.normalization import (
     deduplicate_records,
@@ -18,10 +24,22 @@ async def run_prospect_pipeline(
     limit: int,
     provider: DiscoveryProvider,
     llm: LLMProvider | None = None,
+    *,
+    independent_only: bool = True,
 ) -> SearchResponse:
-    raw = await provider.search(district=district, category=category, limit=limit)
+    # Ask for more than shown: chains are filtered out afterwards.
+    fetch = min(limit * 4, settings.overpass_max_elements) if independent_only else limit
+    raw = await provider.search(district=district, category=category, limit=max(fetch, limit))
     now = datetime.now(UTC)
     unique = deduplicate_records(raw)
+    counts = name_counts(unique)
+    verdicts = {item["external_id"]: classify(item, counts) for item in unique}
+    branches = {item["external_id"]: possible_branches(item, counts) for item in unique}
+    excluded = 0
+    if independent_only:
+        kept = [item for item in unique if not verdicts[item["external_id"]].is_chain]
+        excluded = len(unique) - len(kept)
+        unique = kept[:limit]
     normalized = [
         normalize_discovery_record(item, district, observed_at=now)
         for item in unique
@@ -34,6 +52,17 @@ async def run_prospect_pipeline(
     for item in result.get("prospects", [])[:limit]:
         if not isinstance(item, DomainProspect) or item.evaluation is None:
             raise ValueError("Scored domain prospect is required")
+        verdict = verdicts.get(item.external_id)
+        is_chain = bool(verdict and verdict.is_chain)
+        score = item.evaluation.potential_score
+        reasons = list(item.evaluation.potential_reasons)
+        if is_chain:
+            score = max(0, score - CHAIN_SCORE_PENALTY)
+            reasons.insert(0, f"−{CHAIN_SCORE_PENALTY}: {verdict.reason} Ya suele tener equipo y web propios.")
+        elif branches.get(item.external_id):
+            score = max(0, score - CHAIN_SCORE_PENALTY // 2)
+            reasons.insert(0, f"−{CHAIN_SCORE_PENALTY // 2}: el mismo nombre aparece en "
+                              f"{branches[item.external_id]} locales; podría tener sucursales.")
         prospects.append(Prospect(
             external_id=item.external_id,
             name=item.name,
@@ -45,11 +74,13 @@ async def run_prospect_pipeline(
             phone=item.contact.phone,
             email=item.contact.email,
             website=item.digital_presence.website,
-            potential_score=item.evaluation.potential_score,
+            potential_score=score,
             data_confidence_score=item.evaluation.data_confidence_score,
             recommended_services=list(item.evaluation.recommended_services),
             opportunity_summary=item.evaluation.opportunity_summary,
-            score_reasons=list(item.evaluation.potential_reasons),
+            score_reasons=reasons,
+            is_chain=is_chain,
+            chain_reason=verdict.reason if is_chain else None,
             missing_data=list(item.evaluation.confidence.missing_information),
             evidence=[
                 SourceEvidence(
@@ -60,7 +91,15 @@ async def run_prospect_pipeline(
                 for evidence in item.evidence
             ],
         ))
-    response = SearchResponse(district=district, category=category, total_found=len(prospects), prospects=prospects)
+    response = SearchResponse(
+        district=district, category=category, total_found=len(prospects), prospects=prospects,
+        excluded_chains=excluded,
+    )
+    if excluded:
+        response.notice += (
+            f" Se ocultaron {excluded} cadenas, franquicias o empresas grandes (bancos, grifos,"
+            " supermercados…); desactiva «Solo independientes» para verlas."
+        )
     ai_count = result.get("ai_enriched_count", 0)
     if ai_count:
         response.notice += (

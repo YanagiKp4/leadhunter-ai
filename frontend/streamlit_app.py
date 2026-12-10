@@ -158,12 +158,16 @@ def search_tab(meta: dict[str, Any]) -> None:
         district = col1.selectbox("Distrito", meta["districts"], index=meta["districts"].index("Los Olivos"))
         category = col2.selectbox("Rubro", list(categories), format_func=categories.get)
         limit = col3.number_input("Máximo", min_value=1, max_value=100, value=30, step=5)
+        independent_only = st.checkbox(
+            "Solo negocios independientes (oculta cadenas, franquicias, bancos, grifos y supermercados)",
+            value=True,
+        )
         submitted = st.form_submit_button("Buscar negocios", type="primary")
 
     if submitted:
         with st.spinner("Consultando OpenStreetMap (puede tardar unos segundos)…"):
             try:
-                ss.search_result = client().search(district, category, int(limit))
+                ss.search_result = client().search(district, category, int(limit), independent_only)
             except ApiError as exc:
                 show_error(exc)
                 return
@@ -225,6 +229,8 @@ def search_tab(meta: dict[str, Any]) -> None:
             st.markdown(f"**¿Por qué {prospect['potential_score']} de potencial?**")
             for reason in prospect["score_reasons"]:
                 st.write(f"• {reason}")
+        if prospect.get("chain_reason"):
+            st.warning(prospect["chain_reason"])
         if prospect.get("missing_data"):
             st.caption("Datos que faltan: " + ", ".join(prospect["missing_data"]))
         if prospect["recommended_services"]:

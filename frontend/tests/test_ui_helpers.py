@@ -73,3 +73,9 @@ def test_lead_phone_and_contacts_from_enrichment():
     assert rows["Facebook"] == "https://facebook.com/x"
     assert rows["Google Maps"] == "4.5 ★ (20 reseñas)"
     assert whatsapp_link("51987654321", "Hola, ¿qué tal?") == "https://wa.me/51987654321?text=Hola%2C%20%C2%BFqu%C3%A9%20tal%3F"
+
+
+def test_prospects_frame_marks_chains():
+    chain = {**prospect(1, 20), "is_chain": True}
+    frame = prospects_frame([chain, prospect(2, 80)])
+    assert list(frame["Tipo"]) == ["Independiente", "Cadena / empresa grande"]

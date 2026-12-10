@@ -246,7 +246,7 @@ class OSMDiscoveryProvider:
 
         area = await self.geocode_district(canonical)
         selector = CATEGORY_FILTERS[category]
-        query = build_overpass_query(selector, area, min(limit, settings.search_max_results))
+        query = build_overpass_query(selector, area, min(limit, settings.overpass_max_elements))
         async with _overpass_slot:
             payload = await self._query_overpass(query)
 
@@ -265,6 +265,9 @@ class OSMDiscoveryProvider:
                 "phone": tags.get("phone") or tags.get("contact:phone"),
                 "email": tags.get("email") or tags.get("contact:email"),
                 "website": tags.get("website") or tags.get("contact:website"),
+                "brand": tags.get("brand"),
+                "brand_wikidata": tags.get("brand:wikidata"),
+                "operator": tags.get("operator"),
                 "source_url": f'https://www.openstreetmap.org/{item.get("type")}/{item.get("id")}'
             })
         self._search_cache.set(cache_key, found)

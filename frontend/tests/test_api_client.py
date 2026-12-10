@@ -97,3 +97,14 @@ def test_enrich_and_sales_brief_calls():
 
     assert seen[0] == ("/api/v1/leads/osm:node:1/enrich", b"")
     assert seen[1] == ("/api/v1/leads/osm:node:1/sales-brief", {"sender_name": "Ana", "sender_business": None})
+
+
+def test_search_sends_independent_only():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={})
+
+    make_client(handler).search("Lince", independent_only=False)
+    assert seen["body"]["independent_only"] is False

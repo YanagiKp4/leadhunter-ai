@@ -44,7 +44,9 @@ def test_search_success_contract_with_simulated_provider(client):
 
     assert response.status_code == 200
     payload = response.json()
-    assert set(payload) == {"district", "category", "total_found", "prospects", "source", "notice"}
+    assert set(payload) == {
+        "district", "category", "total_found", "prospects", "excluded_chains", "source", "notice",
+    }
     assert payload["district"] == "Los Olivos"
     assert payload["category"] == "shop"
     assert payload["total_found"] == 1

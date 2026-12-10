@@ -94,13 +94,14 @@ def test_pipeline_propagates_provider_errors():
 
 
 def test_current_typed_contract_fields():
-    assert set(SearchRequest.model_fields) == {"district", "category", "limit"}
+    assert set(SearchRequest.model_fields) == {"district", "category", "limit", "independent_only"}
     assert set(Prospect.model_fields) == {
         "external_id", "name", "category", "address", "district",
         "latitude", "longitude", "phone", "email", "website",
         "potential_score", "data_confidence_score", "recommended_services",
-        "opportunity_summary", "score_reasons", "missing_data", "evidence", "created_at",
+        "opportunity_summary", "score_reasons", "missing_data", "is_chain", "chain_reason",
+        "evidence", "created_at",
     }
     assert set(SearchResponse.model_fields) == {
-        "district", "category", "total_found", "prospects", "source", "notice",
+        "district", "category", "total_found", "prospects", "excluded_chains", "source", "notice",
     }

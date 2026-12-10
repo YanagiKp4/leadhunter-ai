@@ -1,4 +1,4 @@
-from typing import Protocol, TypedDict, runtime_checkable
+from typing import NotRequired, Protocol, TypedDict, runtime_checkable
 
 SUPPORTED_DISCOVERY_CATEGORIES = frozenset({
     "all",
@@ -21,6 +21,9 @@ class DiscoveryRecord(TypedDict):
     email: str | None
     website: str | None
     source_url: str | None
+    brand: NotRequired[str | None]
+    brand_wikidata: NotRequired[str | None]
+    operator: NotRequired[str | None]
 
 
 class DiscoveryError(Exception):

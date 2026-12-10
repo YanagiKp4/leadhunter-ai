@@ -62,7 +62,10 @@ async def search_prospects(
         raise HTTPException(status_code=422, detail="La categoría solicitada no es válida.")
 
     try:
-        return await run_prospect_pipeline(payload.district, payload.category, payload.limit, provider, llm)
+        return await run_prospect_pipeline(
+            payload.district, payload.category, payload.limit, provider, llm,
+            independent_only=payload.independent_only,
+        )
     except Exception as exc:
         status_code, detail = _search_error(exc)
         log = logger.error if status_code == 500 else logger.warning

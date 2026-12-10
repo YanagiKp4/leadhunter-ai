@@ -18,6 +18,10 @@ class SupabaseAuthError(SupabaseError):
     """The access token is missing, invalid, expired or not allowed."""
 
 
+class SupabasePermissionError(SupabaseAuthError):
+    """The token is valid but the database denied the operation (HTTP 403, e.g. RLS or grants)."""
+
+
 class SupabaseRest:
     def __init__(
         self,
@@ -46,8 +50,10 @@ class SupabaseRest:
                 response = await client.request(method, url, headers=headers, params=params, json=json)
         except httpx.HTTPError as exc:
             raise SupabaseError(f"Supabase request failed: {type(exc).__name__}") from exc
-        if response.status_code in (401, 403):
-            raise SupabaseAuthError(f"Supabase rejected the request (HTTP {response.status_code})")
+        if response.status_code == 403:
+            raise SupabasePermissionError(f"Supabase denied the operation: {_pg_error(response)}")
+        if response.status_code == 401:
+            raise SupabaseAuthError("Supabase rejected the access token (HTTP 401)")
         if response.status_code >= 400:
             raise SupabaseError(f"Supabase returned HTTP {response.status_code}")
         if not response.content:
@@ -103,3 +109,14 @@ class SupabaseRest:
         if not isinstance(rows, list) or len(rows) != 1:
             return None
         return rows[0].get("security_state")
+
+
+def _pg_error(response: httpx.Response) -> str:
+    """PostgREST error code and message (no request data) for logs."""
+    try:
+        body = response.json()
+    except ValueError:
+        return f"HTTP {response.status_code}"
+    if not isinstance(body, dict):
+        return f"HTTP {response.status_code}"
+    return f"HTTP {response.status_code} code={body.get('code')} message={body.get('message')}"

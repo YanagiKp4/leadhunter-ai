@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     supabase_service_role_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
     openai_model: str | None = None
+    # Free LLM providers through an OpenAI-compatible API: Groq (free tier) or Ollama (local).
+    llm_provider: Literal["none", "groq", "ollama", "openai_compatible"] = "none"
+    llm_api_key: SecretStr | None = None
+    llm_model: str | None = None
+    llm_base_url: str | None = None
+    llm_timeout_seconds: int = 60
+    llm_max_prospects: int = 5
     telegram_bot_token: SecretStr | None = None
     telegram_chat_id: str | None = None
     model_config = SettingsConfigDict(
@@ -39,6 +46,7 @@ class Settings(BaseSettings):
             "log_level": self.log_level,
             "supabase_configured": bool(self.supabase_url and self.supabase_service_role_key),
             "openai_configured": self.openai_api_key is not None,
+            "llm_provider": self.llm_provider,
             "telegram_configured": bool(self.telegram_bot_token and self.telegram_chat_id),
         }
 

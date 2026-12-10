@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -38,3 +39,19 @@ class SearchResponse(BaseModel):
     prospects: list[Prospect]
     source: str = "OpenStreetMap / Overpass"
     notice: str = "Puntuaciones heurísticas iniciales; no representan probabilidades de contratación."
+
+
+class OutreachDraftRequest(BaseModel):
+    prospect: Prospect
+    sender_name: str = Field(min_length=2, max_length=80)
+    sender_business: str | None = Field(default=None, max_length=120)
+    channel: Literal["whatsapp", "email"] = "whatsapp"
+
+
+class OutreachDraftResponse(BaseModel):
+    external_id: str
+    channel: Literal["whatsapp", "email"]
+    subject: str | None = None
+    body: str
+    approval_status: Literal["pending"] = "pending"
+    notice: str = "Borrador generado con IA. Revísalo y apruébalo antes de enviarlo; no se envía automáticamente."

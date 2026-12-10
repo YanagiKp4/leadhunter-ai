@@ -99,6 +99,7 @@ class AgentState(TypedDict, total=False):
     approval_status: ApprovalStatus
     errors: list[AgentError]
     status: WorkflowStatus
+    ai_enriched_count: int
 
     # Transitional keys kept for the current batch scoring invocation.
     raw_prospects: list[DiscoveryRecord]

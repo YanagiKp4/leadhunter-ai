@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     nominatim_base_url: str = "https://nominatim.openstreetmap.org"
     overpass_url: str = "https://overpass-api.de/api/interpreter"
+    # Free public mirrors tried in order when the main instance fails (comma-separated; empty disables).
+    overpass_fallback_urls: str = "https://overpass.private.coffee/api/interpreter"
     nominatim_user_agent: str = "LeadHunterAI/0.1 (contact: configure-me@example.com)"
     search_max_results: int = 50
     search_timeout_seconds: int = 45
@@ -47,6 +49,11 @@ class Settings(BaseSettings):
         env_ignore_empty=True,
         extra="ignore",
     )
+
+    @property
+    def overpass_endpoints(self) -> list[str]:
+        urls = [self.overpass_url, *self.overpass_fallback_urls.split(",")]
+        return list(dict.fromkeys(url.strip() for url in urls if url.strip()))
 
     def safe_summary(self) -> dict[str, str | bool]:
         """Return configuration metadata without exposing credentials."""

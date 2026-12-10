@@ -49,8 +49,8 @@ def show_error(exc: ApiError) -> None:
         st.error(str(exc))
 
 
-@st.cache_data(ttl=300, show_spinner=False)
 def load_meta(api_url: str) -> dict[str, Any]:
+    # Not cached: after restarting the backend with another .env the UI must see the new mode.
     return LeadHunterClient(api_url).meta()
 
 
@@ -61,9 +61,7 @@ def sidebar() -> dict[str, Any] | None:
         st.title("🎯 LeadHunter AI")
         st.caption("Prospección B2B en Lima con datos abiertos de OpenStreetMap.")
         api_url = st.text_input("URL del backend", value=ss.api_url)
-        if api_url != ss.api_url:
-            ss.api_url = api_url
-            load_meta.clear()
+        ss.api_url = api_url
 
         try:
             meta = load_meta(ss.api_url)

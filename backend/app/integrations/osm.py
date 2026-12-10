@@ -105,6 +105,8 @@ class SearchResultCache:
 
 _nominatim_limiter = MinIntervalRateLimiter(settings.nominatim_min_interval_seconds)
 _overpass_slot = asyncio.Semaphore(1)
+_RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+OVERPASS_RETRY_DELAY_SECONDS = 1.0
 
 
 class OSMDiscoveryProvider:
@@ -157,6 +159,43 @@ class OSMDiscoveryProvider:
         self._geocode_cache.set(canonical, area)
         return area
 
+    async def _query_overpass(self, query: str) -> dict:
+        """POST the query to each Overpass endpoint in turn until one answers.
+
+        Busy or broken mirrors (timeouts, connection errors, 429 and 5xx) are skipped; any other
+        HTTP error means the query itself is wrong, so it is not retried elsewhere.
+        """
+        headers = {"User-Agent": settings.nominatim_user_agent}
+        endpoints = settings.overpass_endpoints
+        last_error: Exception | None = None
+        for attempt, url in enumerate(endpoints):
+            if attempt:
+                await asyncio.sleep(OVERPASS_RETRY_DELAY_SECONDS)
+            try:
+                async with httpx.AsyncClient(timeout=settings.search_timeout_seconds) as client:
+                    response = await client.post(url, data={"data": query}, headers=headers)
+                    response.raise_for_status()
+                    return response.json()
+            except httpx.HTTPStatusError as exc:
+                _log_provider_error(exc)
+                if exc.response.status_code not in _RETRYABLE_STATUS:
+                    raise DiscoveryProviderError from exc
+                last_error = exc
+            except httpx.TimeoutException as exc:
+                logger.warning("OSM provider timeout: host=%s", httpx.URL(url).host)
+                last_error = exc
+            except (httpx.HTTPError, ValueError) as exc:
+                if isinstance(exc, httpx.HTTPError):
+                    _log_provider_error(exc)
+                else:
+                    logger.warning("OSM provider returned invalid JSON: host=%s", httpx.URL(url).host)
+                last_error = exc
+            if attempt + 1 < len(endpoints):
+                logger.info("Trying the next Overpass endpoint: host=%s", httpx.URL(endpoints[attempt + 1]).host)
+        if isinstance(last_error, httpx.TimeoutException):
+            raise DiscoveryTimeoutError from last_error
+        raise DiscoveryProviderError from last_error
+
     async def search(self, district: str, category: str, limit: int) -> list[dict]:
         if category not in CATEGORY_FILTERS:
             raise ValueError("Categoría no soportada: " + ", ".join(CATEGORY_FILTERS))
@@ -175,20 +214,8 @@ class OSMDiscoveryProvider:
             f'({area["south"]},{area["west"]},{area["north"]},{area["east"]});'
             f'out center tags {min(limit, settings.search_max_results)};'
         )
-        headers = {"User-Agent": settings.nominatim_user_agent}
-        try:
-            async with (
-                _overpass_slot,
-                httpx.AsyncClient(timeout=settings.search_timeout_seconds) as client,
-            ):
-                response = await client.post(settings.overpass_url, data={"data": query}, headers=headers)
-                response.raise_for_status()
-                payload = response.json()
-        except httpx.TimeoutException as exc:
-            raise DiscoveryTimeoutError from exc
-        except httpx.HTTPError as exc:
-            _log_provider_error(exc)
-            raise DiscoveryProviderError from exc
+        async with _overpass_slot:
+            payload = await self._query_overpass(query)
 
         found = []
         for item in payload.get("elements", []):

@@ -43,7 +43,7 @@ def client() -> LeadHunterClient:
 
 
 def show_error(exc: ApiError) -> None:
-    if exc.status_code in (401, 403) and _state().token:
+    if exc.status_code == 401 and _state().token:
         st.error(f"{exc} Si tu sesión venció, vuelve a iniciar sesión en la barra lateral.")
     else:
         st.error(str(exc))

@@ -31,6 +31,8 @@ DECLARE
     expected_using text;
     expected_check text;
     helper_definition text;
+    -- After 0004 the definer role reaches auth.users only through private helpers.
+    auth_isolated boolean := pg_catalog.to_regprocedure('private.auth_uid()') IS NOT NULL;
 BEGIN
     SELECT count(*), min(security_state)
     INTO marker_count, marker_state
@@ -273,17 +275,18 @@ BEGIN
                'leadhunter_fn_owner', 'public.outreach_approval_events', 'SELECT'
            )
            OR NOT pg_catalog.has_column_privilege(
-               'leadhunter_fn_owner', 'auth.users', 'email_confirmed_at', 'SELECT'
-           )
-           OR NOT pg_catalog.has_column_privilege(
                'leadhunter_fn_owner', 'public.outreach_approval_events', 'action', 'INSERT'
            )
-           OR NOT pg_catalog.has_column_privilege(
+           OR auth_isolated = pg_catalog.has_column_privilege(
+               'leadhunter_fn_owner', 'auth.users', 'email_confirmed_at', 'SELECT'
+           )
+           OR auth_isolated = pg_catalog.has_column_privilege(
                'leadhunter_fn_owner', 'auth.users', 'id', 'SELECT'
            )
-           OR NOT pg_catalog.has_column_privilege(
+           OR auth_isolated = pg_catalog.has_column_privilege(
                'leadhunter_fn_owner', 'auth.users', 'email', 'SELECT'
-           ) THEN
+           )
+           OR (auth_isolated AND pg_catalog.has_schema_privilege('leadhunter_fn_owner', 'auth', 'USAGE')) THEN
             RAISE EXCEPTION 'leadhunter_fn_owner effective data grants differ from migration grants';
         END IF;
 
@@ -457,7 +460,10 @@ BEGIN
         ) INTO helper_definition;
         IF helper_definition IS NULL
            OR position('m.tenant_id = target_tenant_id' IN pg_catalog.lower(helper_definition)) = 0
-           OR position('m.user_id = auth.uid()' IN pg_catalog.lower(helper_definition)) = 0
+           OR position(
+               CASE WHEN auth_isolated THEN 'm.user_id = private.auth_uid()' ELSE 'm.user_id = auth.uid()' END
+               IN pg_catalog.lower(helper_definition)
+           ) = 0
            OR position('m.role = any' IN pg_catalog.lower(helper_definition)) = 0 THEN
             RAISE EXCEPTION 'tenant authorization helper no longer binds membership, tenant, user, and allowed role';
         END IF;

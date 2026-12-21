@@ -7,6 +7,16 @@ Apply `0001_initial_schema.sql`, then `0002_tenant_security_hardening.sql`, then
 and adds `lead_status`, `lead_notes` and a trigger-maintained
 `lead_status_updated_at` to `public.prospects`; existing grants and RLS
 policies on that table already cover the new columns.
+Then apply `0004_supabase_auth_access.sql` (adds `private.auth_uid()` and the
+Auth helpers for Supabase) and `0005_interesados.sql`.
+
+0005 creates `public.interesados`: people who ask for a service on the agency's
+website, kept apart from prospects. It is a new table and changes no existing
+one. `anon` has no access; members read, owner/admin/member may update only
+`estado`, owner/admin delete; `service_role` (the form's Worker) may only insert
+and cannot read, so PostgREST inserts must use `Prefer: return=minimal`. A row
+without consent is rejected and its date is set by the database.
+
 These are separate transactions: 0001 commits the initial schema in a locked
 state, and 0002 performs the security hardening and commits the transition to
 `ready`. They are not atomic as a pair. The migrations expect the Supabase Auth
@@ -42,7 +52,8 @@ After 0001, the application tables and marker have no privileges for PUBLIC,
 `anon`, `authenticated`, or `service_role`. PUBLIC execution of
 `public.set_updated_at()` is explicitly revoked. This is a default-deny
 bootstrap; do not grant application access in 0001. After 0002, `service_role`
-has only `SELECT` on `public.brain_schema_state`; it receives no marker
+has only `SELECT` on `public.brain_schema_state` (plus column-level `INSERT` on
+`public.interesados` after 0005); it receives no marker
 INSERT/UPDATE/DELETE grant from these migrations. `anon` and `authenticated`
 remain without marker access.
 

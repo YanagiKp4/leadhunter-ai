@@ -81,8 +81,8 @@ def test_pipeline_executes_scoring_graph():
     result = run_pipeline(FakeProvider([raw_prospect("fake:no-site")]))
 
     prospect = result.prospects[0]
-    assert prospect.potential_score == 85
-    assert "Página web" in prospect.recommended_services
+    assert prospect.potential_score == 75
+    assert "One page" in prospect.recommended_services
     assert 0 <= prospect.data_confidence_score <= 100
 
 

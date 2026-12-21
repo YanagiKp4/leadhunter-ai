@@ -3,29 +3,26 @@
 import logging
 from datetime import UTC, datetime
 
+from app.domain.prospects.contacts import (
+    is_social_profile,
+    profile_network,
+    whatsapp_number,
+)
 from app.integrations.google_places import (
     GooglePlacesClient,
     PlacesError,
     PlacesLimitReachedError,
 )
 from app.schemas.audit import WebAuditResult
-from app.schemas.enrichment import LeadEnrichment, WebsiteContacts
+from app.schemas.enrichment import LeadEnrichment, PlaceInfo, WebsiteContacts
 from app.schemas.lead import Lead
 from app.services.contact_extraction import (
     normalize_pe_phone,
     unique_items,
-    whatsapp_number,
 )
 from app.services.web_audit import UnsafeUrlError, WebAuditor
 
 logger = logging.getLogger(__name__)
-
-SOCIAL_HOSTS = ("facebook.com", "instagram.com", "tiktok.com", "linktr.ee")
-
-
-def is_social_profile(url: str | None) -> bool:
-    return bool(url) and any(host in url.lower() for host in SOCIAL_HOSTS)
-
 
 async def enrich_lead(
     lead: Lead,
@@ -69,6 +66,19 @@ async def enrich_lead(
     elif not website:
         notes.append("El negocio no tiene web registrada.")
 
+    if lead.phone or lead.email or lead.website:
+        sources.insert(0, "Overture Maps" if lead.external_id.startswith("overture:") else "OpenStreetMap")
+    return _merge_contacts(lead, place, web_contacts, website, sources, notes), audit
+
+
+def _merge_contacts(
+    lead: Lead,
+    place: PlaceInfo | None,
+    web_contacts: WebsiteContacts,
+    website: str | None,
+    sources: list[str],
+    notes: list[str],
+) -> LeadEnrichment:
     phones = [lead.phone and normalize_pe_phone(lead.phone)]
     if place:
         phones += [normalize_pe_phone(place.international_phone or place.phone or "")]
@@ -76,13 +86,9 @@ async def enrich_lead(
     whatsapp = list(web_contacts.whatsapp_numbers) + [whatsapp_number(phone or "") for phone in phones]
     social = dict(web_contacts.social_links)
     for candidate in (lead.website, place.website if place else None):
-        if is_social_profile(candidate):
-            key = next(host.split(".")[0] for host in SOCIAL_HOSTS if host in candidate.lower())
-            social.setdefault(key, candidate)
-    if lead.phone or lead.email or lead.website:
-        sources.insert(0, "OpenStreetMap")
-
-    enrichment = LeadEnrichment(
+        if network := profile_network(candidate):
+            social.setdefault(network, candidate)
+    return LeadEnrichment(
         phones=unique_items(phones),
         whatsapp_numbers=unique_items(whatsapp),
         emails=unique_items([lead.email.lower() if lead.email else None, *web_contacts.emails]),
@@ -93,4 +99,30 @@ async def enrich_lead(
         notes=notes,
         enriched_at=datetime.now(UTC),
     )
-    return enrichment, audit
+
+
+def without_google_content(
+    lead: Lead, enrichment: LeadEnrichment, audit: WebAuditResult | None,
+) -> tuple[LeadEnrichment, WebAuditResult | None]:
+    """What may be stored: Google's policy only lets us keep the place_id of a listing.
+
+    https://developers.google.com/maps/documentation/places/web-service/policies
+    A site that only Google knew is kept by the address we reached ourselves.
+    shortcut: if that site is down nothing about it is stored, so a later brief says "no website";
+    store our own "site down" flag if Google Places is ever enabled.
+    """
+    place = enrichment.place
+    if place is None:
+        return enrichment, audit
+    website = lead.website
+    if website is None and audit is not None:
+        website = audit.final_url if audit.reachable else None
+        audit = audit.model_copy(update={"website": website}) if website else None
+    contacts = audit.contacts if audit else WebsiteContacts()
+    stored = _merge_contacts(
+        lead, None, contacts, website, enrichment.sources,
+        [*enrichment.notes, "Los datos de Google Maps no se guardan; vuelve a buscar contactos para verlos."],
+    )
+    return stored.model_copy(update={
+        "place": PlaceInfo(place_id=place.place_id), "enriched_at": enrichment.enriched_at,
+    }), audit

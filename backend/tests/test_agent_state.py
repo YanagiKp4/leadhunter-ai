@@ -81,5 +81,5 @@ def test_graph_accepts_shared_state_and_preserves_deterministic_scoring():
     result = prospect_graph.invoke(state)
 
     assert result["status"] == "scored"
-    assert result["prospects"][0].evaluation.potential_score == 85
+    assert result["prospects"][0].evaluation.potential_score == 75
     assert result["prospects"][0].evaluation.data_confidence_score == 100

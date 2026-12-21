@@ -243,6 +243,33 @@ def test_enrich_uses_places_website_and_saves_audit(app_client):
     assert enrichment["sources"] == ["Google Maps", "Sitio web"]
     assert lead["last_audit"]["reachable"] is True
 
+    # Google's policy: of the listing only the place_id may stay in our storage.
+    stored = app_client.get("/api/v1/leads").json()["leads"][0]
+    place = stored["enrichment"]["place"]
+    assert place.pop("place_id") == "ChIJ123"
+    assert not any(place.values())
+    assert stored["enrichment"]["website"] == "https://donpepe.pe"  # we reached it ourselves
+    assert stored["enrichment"]["whatsapp_numbers"] == ["51987654321"]  # published on that site
+    assert "4.5" not in json.dumps(stored["enrichment"])
+
+
+def test_google_phone_and_dead_site_are_shown_but_not_stored(app_client):
+    def down(request):
+        raise httpx.ConnectError("down")
+
+    app.dependency_overrides[get_web_auditor] = lambda: WebAuditor(
+        transport=httpx.MockTransport(down), resolver=public_resolver)
+    app.dependency_overrides[get_places_client] = lambda: FakePlaces(PlaceInfo(
+        place_id="ChIJ123", international_phone="+51 912 345 678", website="https://caido.pe",
+    ))
+    app_client.post("/api/v1/leads", json={"prospects": [lead_payload()]})
+
+    shown = app_client.post("/api/v1/leads/osm:node:1/enrich").json()["enrichment"]
+    assert shown["whatsapp_numbers"] == ["51912345678"]
+    stored = app_client.get("/api/v1/leads").text
+    assert "912 345 678" not in stored and "51912345678" not in stored
+    assert "caido.pe" not in stored
+
 
 def test_enrich_without_places_or_website_explains_why(app_client):
     app_client.post("/api/v1/leads", json={"prospects": [lead_payload()]})

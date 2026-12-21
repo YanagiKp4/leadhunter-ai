@@ -4,6 +4,7 @@ import re
 from html import unescape
 from urllib.parse import unquote, urljoin, urlsplit
 
+from app.domain.prospects.contacts import whatsapp_number
 from app.schemas.enrichment import WebsiteContacts
 
 MAX_ITEMS = 5
@@ -63,18 +64,6 @@ def normalize_pe_phone(raw: str) -> str | None:
         return f"+51 1 {digits[1:4]} {digits[4:]}"
     if 7 <= len(digits) <= 9:
         return f"+51 {digits}"
-    return None
-
-
-def whatsapp_number(raw: str) -> str | None:
-    """Digits for wa.me (e.g. '51987654321') when the number is a Peruvian mobile; else None."""
-    digits = re.sub(r"\D", "", raw or "")
-    if digits.startswith("0051"):
-        digits = digits[4:]
-    elif digits.startswith("51") and len(digits) == 11:
-        digits = digits[2:]
-    if len(digits) == 9 and digits.startswith("9"):
-        return "51" + digits
     return None
 
 

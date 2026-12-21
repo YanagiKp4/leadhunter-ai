@@ -9,6 +9,7 @@ from app.core.dependencies import (
     get_places_client,
     get_web_auditor,
 )
+from app.domain.prospects.contacts import is_social_profile
 from app.integrations.supabase_rest import SupabaseAuthError, SupabaseError
 from app.repositories.errors import RepositoryNotFoundError
 from app.schemas.enrichment import SalesBriefRequest
@@ -20,7 +21,7 @@ from app.schemas.lead import (
     SaveLeadsRequest,
     SaveLeadsResponse,
 )
-from app.services.enrichment import enrich_lead
+from app.services.enrichment import enrich_lead, without_google_content
 from app.services.sales_brief import build_sales_brief
 from app.services.web_audit import UnsafeUrlError
 
@@ -96,6 +97,8 @@ async def audit_lead_website(
             raise HTTPException(status_code=404, detail="No existe ese lead.")
         if not lead.website:
             raise HTTPException(status_code=422, detail="Este lead no tiene sitio web registrado.")
+        if is_social_profile(lead.website):
+            raise HTTPException(status_code=422, detail="Este lead solo tiene redes sociales; no hay web que auditar.")
         try:
             audit = await auditor.audit(lead.website)
         except UnsafeUrlError as exc:
@@ -121,9 +124,12 @@ async def enrich_lead_contacts(
         if lead is None:
             raise HTTPException(status_code=404, detail="No existe ese lead.")
         enrichment, audit = await enrich_lead(lead, places=places, auditor=auditor)
-        if audit is not None:
-            await repository.save_audit(ctx, external_id, audit)
-        return await repository.save_enrichment(ctx, external_id, enrichment)
+        stored, stored_audit = without_google_content(lead, enrichment, audit)
+        if stored_audit is not None:
+            await repository.save_audit(ctx, external_id, stored_audit)
+        saved = await repository.save_enrichment(ctx, external_id, stored)
+        # The person sees everything now; only what may be kept was stored.
+        return saved.model_copy(update={"enrichment": enrichment})
     except RepositoryNotFoundError as exc:
         raise HTTPException(status_code=404, detail="No existe ese lead.") from exc
     except SupabaseError as exc:

@@ -49,7 +49,7 @@ def test_good_site_has_few_findings():
     assert result.social_links == ["instagram"]
     assert result.title == "Pollería Don Pepe"
     assert result.platform == "WordPress 6.5"
-    assert result.recommended_services == ["Auditoría de conversión y contenido"]
+    assert result.recommended_services == ["Ficha de Google Maps"]
 
 
 def test_http_only_site_without_mobile_support_gets_concrete_services():
@@ -61,10 +61,9 @@ def test_http_only_site_without_mobile_support_gets_concrete_services():
     result = asyncio.run(auditor(handler).audit("https://bodega.pe"))
 
     assert result.reachable and result.https is False
-    assert "Certificado SSL / HTTPS" in result.recommended_services
-    assert "Rediseño adaptable a móviles" in result.recommended_services
-    assert "Botón de WhatsApp y atención por WhatsApp Business" in result.recommended_services
-    assert "Gestión de redes sociales" in result.recommended_services
+    assert result.recommended_services == ["Web empresarial renovada", "Ficha de Google Maps"]
+    findings = " ".join(result.findings)
+    assert all(problem in findings for problem in ("HTTPS", "celulares", "WhatsApp", "redes sociales"))
 
 
 def test_redirects_are_followed_and_rechecked():
@@ -90,7 +89,7 @@ def test_unreachable_site_is_reported():
 
     result = asyncio.run(auditor(handler).audit("caido.pe"))
     assert result.reachable is False
-    assert result.recommended_services == ["Página web nueva o recuperación del dominio"]
+    assert result.recommended_services == ["One page nueva"]
 
 
 def test_pagespeed_score_is_used_when_enabled():
@@ -102,7 +101,8 @@ def test_pagespeed_score_is_used_when_enabled():
 
     result = asyncio.run(auditor(handler, pagespeed_enabled=True).audit("donpepe.pe"))
     assert result.pagespeed_mobile_score == 31
-    assert "Optimización de velocidad" in result.recommended_services
+    assert result.recommended_services == ["Web empresarial renovada"]
+    assert any("31/100" in finding for finding in result.findings)
 
 
 @pytest.fixture
@@ -133,6 +133,9 @@ def test_lead_audit_is_stored_with_the_lead(client):
     assert audited.json()["last_audit"]["reachable"] is True
     assert client.post("/api/v1/leads/osm:node:10/audit").status_code == 422
     assert client.post("/api/v1/leads/nope/audit").status_code == 404
+    social = {**lead, "external_id": "overture:1", "website": "https://www.facebook.com/bodega"}
+    client.post("/api/v1/leads", json={"prospects": [social]})
+    assert client.post("/api/v1/leads/overture:1/audit").status_code == 422
 
     client.post("/api/v1/leads", json={"prospects": [lead]})
     listed = {item["external_id"]: item for item in client.get("/api/v1/leads").json()["leads"]}

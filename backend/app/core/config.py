@@ -25,8 +25,13 @@ class Settings(BaseSettings):
         "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
     )
     nominatim_user_agent: str = "LeadHunterAI/0.1 (contact: configure-me@example.com)"
-    # Elements requested from Overpass per search (more than shown, so chains can be filtered out).
-    overpass_max_elements: int = 200
+    # Records read per district before filtering chains, scoring and choosing which ones to show.
+    discovery_max_records: int = 5000
+    # Overture Maps (free, no key) is the main source; OpenStreetMap is used when it fails.
+    overture_enabled: bool = True
+    overture_min_confidence: float = 0.7
+    overture_cache_dir: str = ".cache/overture"
+    overture_cache_days: int = 7
     search_timeout_seconds: int = 45
     # OSM usage policy: at most 1 Nominatim request per second, cache results.
     nominatim_min_interval_seconds: float = 1.1

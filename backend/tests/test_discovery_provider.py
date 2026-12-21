@@ -5,10 +5,12 @@ import pytest
 
 from app.core.dependencies import get_discovery_provider
 from app.integrations.osm import OSMDiscoveryProvider
+from app.integrations.overture import OvertureDiscoveryProvider
 from app.services.discovery import (
     DiscoveryProvider,
     DiscoveryProviderError,
     DiscoveryTimeoutError,
+    FallbackDiscoveryProvider,
 )
 
 
@@ -20,7 +22,18 @@ def test_dependency_returns_configured_discovery_provider():
     provider = get_discovery_provider()
 
     assert isinstance(provider, DiscoveryProvider)
-    assert isinstance(provider, OSMDiscoveryProvider)
+    assert isinstance(provider, FallbackDiscoveryProvider)
+    assert isinstance(provider.primary, OvertureDiscoveryProvider)
+    assert isinstance(provider.backup, OSMDiscoveryProvider)
+
+
+def test_overture_can_be_switched_off(monkeypatch):
+    monkeypatch.setattr("app.core.dependencies.settings.overture_enabled", False)
+    get_discovery_provider.cache_clear()
+    try:
+        assert isinstance(get_discovery_provider(), OSMDiscoveryProvider)
+    finally:
+        get_discovery_provider.cache_clear()
 
 
 def test_invalid_osm_category_fails_before_external_call(monkeypatch):

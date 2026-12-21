@@ -8,6 +8,7 @@ from app.core.config import settings
 from app.integrations.google_places import GooglePlacesClient, build_places_client
 from app.integrations.openai_compatible import build_llm_provider
 from app.integrations.osm import OSMDiscoveryProvider
+from app.integrations.overture import OvertureDiscoveryProvider
 from app.integrations.supabase_rest import SupabaseRest
 from app.repositories.leads import (
     AccessContext,
@@ -15,7 +16,7 @@ from app.repositories.leads import (
     LeadRepository,
     SupabaseLeadRepository,
 )
-from app.services.discovery import DiscoveryProvider
+from app.services.discovery import DiscoveryProvider, FallbackDiscoveryProvider
 from app.services.llm import LLMProvider
 from app.services.web_audit import WebAuditor
 
@@ -26,7 +27,10 @@ LOCAL_TENANT_ID = "local"
 
 @lru_cache
 def get_discovery_provider() -> DiscoveryProvider:
-    return OSMDiscoveryProvider()
+    osm = OSMDiscoveryProvider()
+    if not settings.overture_enabled:
+        return osm
+    return FallbackDiscoveryProvider(OvertureDiscoveryProvider(osm.geocode_district), osm)
 
 
 @lru_cache

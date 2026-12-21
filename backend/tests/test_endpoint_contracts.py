@@ -50,7 +50,7 @@ def test_search_success_contract_with_simulated_provider(client):
     assert payload["district"] == "Los Olivos"
     assert payload["category"] == "shop"
     assert payload["total_found"] == 1
-    assert payload["source"] == "OpenStreetMap / Overpass"
+    assert payload["source"] == "OpenStreetMap"
     assert len(payload["prospects"]) == 1
 
     prospect = payload["prospects"][0]

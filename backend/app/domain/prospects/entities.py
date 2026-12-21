@@ -37,6 +37,7 @@ class Prospect:
     digital_presence: DigitalPresence
     evidence: tuple[Evidence, ...]
     evaluation: CommercialEvaluation | None = None
+    source_confidence: float | None = None  # 0-1, how sure the source is that the business exists
 
     def __post_init__(self) -> None:
         if not self.external_id.strip():

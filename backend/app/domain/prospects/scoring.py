@@ -1,5 +1,6 @@
 from dataclasses import replace
 
+from app.domain.prospects.contacts import is_social_profile, whatsapp_number
 from app.domain.prospects.entities import CommercialEvaluation, Prospect
 from app.domain.prospects.value_objects import ConfidenceEvaluation
 
@@ -56,45 +57,69 @@ def evaluate_confidence(prospect: Prospect) -> ConfidenceEvaluation:
     )
 
 
-BASE_POTENTIAL = 45
+BASE_POTENTIAL = 25
+# Food, beauty and shops: the agency has a demo to show them (OpenStreetMap words).
+DEMO_CATEGORIES = frozenset({
+    "restaurant", "cafe", "fast_food", "bar", "ice_cream", "bakery", "pastry", "confectionery",
+    "beauty", "hairdresser", "cosmetics", "wellness_service",
+    "shop", "clothes", "shoes", "boutique", "jewelry", "convenience", "hardware", "electronics", "gift", "florist",
+})
 
 
 def evaluate_potential(prospect: Prospect) -> tuple[int, tuple[str, ...]]:
     """Rule-based commercial potential with one human-readable reason per rule."""
     potential = BASE_POTENTIAL
     reasons = [f"Base por ser un negocio con datos públicos (+{BASE_POTENTIAL})"]
-    if prospect.digital_presence.website:
-        reasons.append("Ya tiene sitio web registrado (sin bonificación; conviene auditarlo)")
+
+    def add(points: int, reason: str) -> None:
+        nonlocal potential
+        potential += points
+        reasons.append(f"{reason} (+{points})")
+
+    website = prospect.digital_presence.website
+    if is_social_profile(website):
+        add(30, "Solo se le conocen redes sociales o enlaces de contacto, sin web propia")
+    elif not website:
+        add(25, "Sin sitio web registrado, por verificar")
     else:
-        potential += 20
-        reasons.append("Sin sitio web registrado: oportunidad digital clara (+20)")
-    if prospect.contact.phone or prospect.contact.email:
-        potential += 10
-        reasons.append("Tiene teléfono o correo para contactarlo (+10)")
+        reasons.append("Ya tiene sitio web registrado (sin bonificación; conviene auditarlo)")
+    if whatsapp_number(prospect.contact.phone or ""):
+        add(20, "Tiene celular: se le puede escribir por WhatsApp")
+    elif prospect.contact.phone or prospect.contact.email:
+        add(10, "Tiene teléfono fijo o correo para contactarlo")
     else:
         reasons.append("Sin teléfono ni correo públicos (sin bonificación)")
-    if prospect.category not in (None, "business"):
-        potential += 10
-        reasons.append("Rubro identificado (+10)")
+    if prospect.category in DEMO_CATEGORIES:
+        add(10, "Rubro con demo para mostrar")
+    elif prospect.category not in (None, "business"):
+        add(5, "Rubro identificado")
+    if prospect.location.address:
+        add(5, "Tiene dirección")
+    confidence = prospect.source_confidence or 0
+    if confidence >= 0.9:
+        add(10, "La fuente está muy segura de que el negocio existe")
+    elif confidence >= 0.8:
+        add(5, "La fuente está bastante segura de que el negocio existe")
     return min(potential, 100), tuple(reasons)
 
 
 def score_prospect(prospect: Prospect) -> Prospect:
-    has_web = bool(prospect.digital_presence.website)
+    website = prospect.digital_presence.website
     potential, potential_reasons = evaluate_potential(prospect)
 
     confidence = evaluate_confidence(prospect)
-    if not has_web:
-        services = ["Página web", "Catálogo digital"]
+    if is_social_profile(website):
+        services = ["One page", "Catálogo con pedido por WhatsApp"]
+        summary = "Solo se encontraron sus redes sociales; validar si tiene página web propia."
+    elif not website:
+        services = ["One page", "Catálogo con pedido por WhatsApp"]
         summary = (
             "No se detectó un sitio web en los datos consultados; validar manualmente "
             "sus canales digitales y necesidades."
         )
     else:
-        services = ["Auditoría de presencia digital"]
+        services = ["Web empresarial", "Ficha de Google Maps"]
         summary = "Se encontró un sitio web registrado; conviene auditar su calidad y funcionamiento."
-    if not prospect.contact.email and prospect.contact.phone:
-        services.append("Atención y consultas por WhatsApp")
 
     return replace(
         prospect,

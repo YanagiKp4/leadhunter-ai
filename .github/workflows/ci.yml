@@ -64,6 +64,9 @@ jobs:
           run backend/migrations/0004_supabase_auth_access.sql
           run backend/tests/postgres/10_migration_assertions.sql
           psql -v ON_ERROR_STOP=1 -q -o /dev/null -f backend/tests/postgres/40_supabase_auth_access.sql
+          run backend/migrations/0005_interesados.sql
+          run backend/tests/postgres/10_migration_assertions.sql
+          psql -v ON_ERROR_STOP=1 -q -o /dev/null -f backend/tests/postgres/50_interesados.sql
 
   frontend:
     name: Streamlit UI (ruff + pytest)

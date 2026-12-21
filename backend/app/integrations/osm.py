@@ -10,6 +10,7 @@ import httpx
 
 from app.core.config import settings
 from app.domain.geography import resolve_lima_district
+from app.domain.geography.boundary import area_contains
 from app.services.discovery import (
     DiscoveryNotFoundError,
     DiscoveryProviderError,
@@ -80,6 +81,14 @@ def build_overpass_query(selector: str, area: dict, limit: int) -> str:
     return f"[out:json][timeout:35][bbox:{bbox}];({selector});out center tags {limit};"
 
 
+def _polygons(geojson: dict | None) -> list | None:
+    """MultiPolygon coordinates, or None when Nominatim only knows a point (Cercado de Lima)."""
+    kind = (geojson or {}).get("type")
+    if kind == "Polygon":
+        return [geojson["coordinates"]]
+    return geojson["coordinates"] if kind == "MultiPolygon" else None
+
+
 class MinIntervalRateLimiter:
     """Serialize calls and keep a minimum delay between them (process-wide)."""
 
@@ -97,27 +106,29 @@ class MinIntervalRateLimiter:
 
 
 class GeocodeCache:
-    """District bounding boxes persisted to a JSON file so each district is geocoded once."""
+    """District boundaries persisted to a JSON file so each district is geocoded once."""
 
     def __init__(self, path: str | Path | None) -> None:
         self._path = Path(path) if path else None
-        self._items: dict[str, dict[str, float]] = {}
+        self._items: dict[str, dict] = {}
         if self._path and self._path.is_file():
             try:
                 self._items = json.loads(self._path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 logger.warning("Geocode cache unreadable; starting empty")
 
-    def get(self, district: str) -> dict[str, float] | None:
-        return self._items.get(district)
+    def get(self, district: str) -> dict | None:
+        area = self._items.get(district)
+        # Files written before polygons were stored are geocoded again.
+        return area if area and "polygon" in area else None
 
-    def set(self, district: str, area: dict[str, float]) -> None:
+    def set(self, district: str, area: dict) -> None:
         self._items[district] = area
         if not self._path:
             return
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._path.write_text(json.dumps(self._items, ensure_ascii=False, indent=1), encoding="utf-8")
+            self._path.write_text(json.dumps(self._items, ensure_ascii=False), encoding="utf-8")
         except OSError:
             logger.warning("Geocode cache could not be written")
 
@@ -172,7 +183,7 @@ class OSMDiscoveryProvider:
         if cached is not None:
             return cached
 
-        url = f"{settings.nominatim_base_url}/search?q={quote(canonical + ', Lima, Peru')}&format=jsonv2&limit=1"
+        url = f"{settings.nominatim_base_url}/search?q={quote(canonical + ', Lima, Peru')}&format=jsonv2&limit=1&polygon_geojson=1"
         headers = {"User-Agent": settings.nominatim_user_agent}
         await self._nominatim_limiter.wait()
         try:
@@ -192,8 +203,11 @@ class OSMDiscoveryProvider:
             raise DiscoveryNotFoundError
         area = {
             "south": float(bbox[0]), "north": float(bbox[1]),
-            "west": float(bbox[2]), "east": float(bbox[3])
+            "west": float(bbox[2]), "east": float(bbox[3]),
+            "polygon": _polygons(results[0].get("geojson")),
         }
+        if area["polygon"] is None:
+            logger.warning("No boundary for %s: using its bounding box, neighbours may appear", canonical)
         self._geocode_cache.set(canonical, area)
         return area
 
@@ -246,7 +260,7 @@ class OSMDiscoveryProvider:
 
         area = await self.geocode_district(canonical)
         selector = CATEGORY_FILTERS[category]
-        query = build_overpass_query(selector, area, min(limit, settings.overpass_max_elements))
+        query = build_overpass_query(selector, area, limit)
         async with _overpass_slot:
             payload = await self._query_overpass(query)
 
@@ -256,15 +270,19 @@ class OSMDiscoveryProvider:
             center = item.get("center", {})
             lat = item.get("lat", center.get("lat"))
             lon = item.get("lon", center.get("lon"))
+            if not area_contains(area, lat, lon):
+                continue
             found.append({
                 "external_id": f'osm:{item.get("type")}:{item.get("id")}',
                 "name": tags.get("name", "Negocio sin nombre registrado"),
-                "category": tags.get("shop") or tags.get("amenity") or tags.get("office") or tags.get("tourism") or "business",
+                "category": tags.get("shop") or tags.get("amenity") or tags.get("office") or tags.get("tourism")
+                or tags.get("craft") or tags.get("healthcare") or tags.get("leisure") or "business",
                 "address": self._address(tags),
                 "latitude": lat, "longitude": lon,
                 "phone": tags.get("phone") or tags.get("contact:phone"),
                 "email": tags.get("email") or tags.get("contact:email"),
-                "website": tags.get("website") or tags.get("contact:website"),
+                "website": tags.get("website") or tags.get("contact:website")
+                or tags.get("contact:facebook") or tags.get("contact:instagram"),
                 "brand": tags.get("brand"),
                 "brand_wikidata": tags.get("brand:wikidata"),
                 "operator": tags.get("operator"),

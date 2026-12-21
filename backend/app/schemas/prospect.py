@@ -44,7 +44,7 @@ class SearchResponse(BaseModel):
     total_found: int
     prospects: list[Prospect]
     excluded_chains: int = 0
-    source: str = "OpenStreetMap / Overpass"
+    source: str = "OpenStreetMap"
     notice: str = "Puntuaciones heurísticas iniciales; no representan probabilidades de contratación."
 
 

@@ -103,41 +103,39 @@ def _detect_platform(html: str) -> str | None:
     return None
 
 
+RENEW_SERVICE = "Web empresarial renovada"
+MAPS_SERVICE = "Ficha de Google Maps"
+
+
 def build_findings(result: WebAuditResult) -> tuple[list[str], list[str]]:
-    findings: list[str] = []
-    services: list[str] = []
+    """What is wrong with the site, and which of the agency's services solves it."""
     if not result.reachable:
-        findings.append("El sitio no respondió o devolvió error; puede estar caído o el dominio vencido.")
-        services.append("Página web nueva o recuperación del dominio")
-        return findings, services
+        return (
+            ["El sitio no respondió o devolvió error; puede estar caído o el dominio vencido."],
+            ["One page nueva"],
+        )
+    findings: list[str] = []
     if not result.https:
         findings.append("El sitio no usa HTTPS; los navegadores lo marcan como no seguro.")
-        services.append("Certificado SSL / HTTPS")
     if result.mobile_friendly is False:
         findings.append("No tiene la etiqueta viewport: probablemente se ve mal en celulares.")
-        services.append("Rediseño adaptable a móviles")
     if result.response_ms is not None and result.response_ms > 3000:
         findings.append(f"La página tardó {result.response_ms / 1000:.1f} s en responder.")
-        services.append("Optimización de velocidad")
     if result.pagespeed_mobile_score is not None and result.pagespeed_mobile_score < 50:
         findings.append(f"PageSpeed móvil bajo: {result.pagespeed_mobile_score}/100.")
-        if "Optimización de velocidad" not in services:
-            services.append("Optimización de velocidad")
     if not result.has_whatsapp_link:
         findings.append("No tiene botón o enlace directo a WhatsApp.")
-        services.append("Botón de WhatsApp y atención por WhatsApp Business")
+    services = [RENEW_SERVICE] if findings else []
     if not result.social_links:
         findings.append("No enlaza a redes sociales.")
-        services.append("Gestión de redes sociales")
     if not result.title or not result.has_meta_description:
         findings.append("Le falta título o descripción para Google.")
-        services.append("SEO local básico y Google Business Profile")
+        services.append(MAPS_SERVICE)
     if not result.has_contact_form:
         findings.append("No se detectó formulario de contacto.")
     if not findings:
         findings.append("El sitio cumple lo básico; conviene revisar contenido y conversiones.")
-        services.append("Auditoría de conversión y contenido")
-    return findings, services
+    return findings, services or [MAPS_SERVICE]
 
 
 class WebAuditor:

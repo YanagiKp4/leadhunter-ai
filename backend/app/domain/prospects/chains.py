@@ -3,7 +3,7 @@
 Chains (banks, supermarkets, fast food franchises, fuel stations...) already have marketing
 teams and websites, so they are poor prospects for a freelance web seller. Signals used:
 
-1. OpenStreetMap brand tags (``brand``, ``brand:wikidata``), which mappers add to chains.
+1. Brand tags of the source (OpenStreetMap ``brand``/``brand:wikidata``, Overture ``brand``).
 2. A list of chains and big companies that operate in Peru, matched on the name, brand or operator.
 3. Categories that are almost always corporate (banks, ATMs, fuel stations, supermarkets...).
 4. The same name at several places in one search (branches).
@@ -108,13 +108,13 @@ def classify(record: Mapping[str, object], counts: Counter | None = None) -> Cha
     if category in CORPORATE_CATEGORIES:
         return ChainVerdict(True, f"Rubro corporativo ({category}): suele ser una empresa grande o cadena.")
     if record.get("brand_wikidata"):
-        return ChainVerdict(True, "OpenStreetMap la marca como parte de una marca registrada (cadena).")
+        return ChainVerdict(True, "La fuente la identifica como parte de una marca registrada (cadena).")
     for field in ("brand", "name", "operator"):
         chain = _matches_chain(normalize_name(record.get(field)))
         if chain:
             return ChainVerdict(True, f"Coincide con una cadena o empresa grande conocida ({chain}).")
     if record.get("brand"):
-        return ChainVerdict(True, "OpenStreetMap le asigna una marca (brand): probablemente es una cadena.")
+        return ChainVerdict(True, "La fuente le asigna una marca (brand): probablemente es una cadena.")
     repeated = (counts or Counter()).get(normalize_name(record.get("name")), 0)
     if repeated >= REPEATED_NAME_EXCLUDE:
         return ChainVerdict(True, f"El mismo nombre aparece en {repeated} locales: parece una cadena.")

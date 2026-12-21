@@ -4,6 +4,7 @@ import unicodedata
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 
+from app.domain.prospects.contacts import is_social_profile
 from app.domain.prospects.entities import Prospect
 from app.domain.prospects.value_objects import (
     DigitalPresence,
@@ -26,9 +27,12 @@ def deduplicate_records(records: Iterable[Mapping[str, object]]) -> list[Mapping
     """
     by_id = {record["external_id"]: record for record in records}
     merged: list[dict[str, object]] = []
+    by_name: dict[str, list[int]] = {}
     for record in by_id.values():
-        match = next((index for index, kept in enumerate(merged) if _same_place(kept, record)), None)
+        same_name = by_name.setdefault(_name_key(record.get("name")), [])
+        match = next((index for index in same_name if _same_place(merged[index], record)), None)
         if match is None:
+            same_name.append(len(merged))
             merged.append(dict(record))
         else:
             merged[match] = _merge(merged[match], record)
@@ -76,6 +80,8 @@ def _merge(kept: dict[str, object], other: Mapping[str, object]) -> dict[str, ob
     for field in (*_MERGEABLE_FIELDS, "latitude", "longitude"):
         if primary.get(field) in (None, "") and secondary.get(field) not in (None, ""):
             primary[field] = secondary[field]
+    if is_social_profile(primary.get("website")) and secondary.get("website"):
+        primary["website"] = secondary["website"]  # a real site beats a social profile
     return primary
 
 
@@ -102,10 +108,11 @@ def normalize_discovery_record(
         ),
         digital_presence=DigitalPresence(website=_optional_string(record.get("website"))),
         evidence=(Evidence(
-            source_name=source_name,
+            source_name=_optional_string(record.get("source_name")) or source_name,
             source_url=_optional_string(record.get("source_url")),
             observed_at=observed_at or datetime.now(UTC),
         ),),
+        source_confidence=_optional_float(record.get("source_confidence")),
     )
 
 

@@ -61,7 +61,7 @@ def test_parse_json_object_tolerates_fences_and_rejects_garbage():
 def test_pipeline_without_llm_keeps_rule_based_output():
     result = asyncio.run(run_prospect_pipeline("Los Olivos", "shop", 10, FakeDiscovery([raw("a")])))
     assert "IA" not in result.notice
-    assert "Página web" in result.prospects[0].recommended_services
+    assert "One page" in result.prospects[0].recommended_services
 
 
 def test_pipeline_enriches_only_top_prospects_with_llm(monkeypatch):
@@ -74,23 +74,23 @@ def test_pipeline_enriches_only_top_prospects_with_llm(monkeypatch):
     by_id = {p.external_id: p for p in result.prospects}
     assert len(llm.calls) == 1
     assert by_id["no-site"].recommended_services == ["Catálogo en WhatsApp Business", "Página web simple"]
-    assert by_id["with-site"].recommended_services == ["Auditoría de presencia digital", "Atención y consultas por WhatsApp"]
+    assert by_id["with-site"].recommended_services == ["Web empresarial", "Ficha de Google Maps"]
     assert "IA" in result.notice
-    assert [p.external_id for p in result.prospects] == ["with-site", "no-site"]
+    assert [p.external_id for p in result.prospects] == ["no-site", "with-site"]
 
 
 def test_pipeline_falls_back_to_rules_when_llm_fails():
     result = asyncio.run(run_prospect_pipeline(
         "Los Olivos", "shop", 10, FakeDiscovery([raw("a")]), FakeLLM(fail=True),
     ))
-    assert "Página web" in result.prospects[0].recommended_services
+    assert "One page" in result.prospects[0].recommended_services
     assert "IA" not in result.notice
 
 
 def test_invalid_llm_answer_is_ignored():
     llm = FakeLLM(answer={"opportunity_summary": "", "recommended_services": "texto"})
     result = asyncio.run(run_prospect_pipeline("Los Olivos", "shop", 10, FakeDiscovery([raw("a")]), llm))
-    assert "Página web" in result.prospects[0].recommended_services
+    assert "One page" in result.prospects[0].recommended_services
 
 
 def make_settings(**values) -> Settings:

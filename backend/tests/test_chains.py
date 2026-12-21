@@ -1,7 +1,9 @@
 import asyncio
+from datetime import datetime
 
 import pytest
 
+from app.core.config import settings
 from app.domain.prospects.chains import classify, name_counts
 from app.services.prospect_pipeline import run_prospect_pipeline
 
@@ -64,11 +66,11 @@ ITEMS = [
 ]
 
 
-def test_pipeline_hides_chains_by_default_and_asks_for_more():
+def test_pipeline_hides_chains_by_default_and_reads_the_whole_district():
     provider = Provider(ITEMS)
     result = asyncio.run(run_prospect_pipeline("Los Olivos", "all", 10, provider))
 
-    assert provider.limits == [40]
+    assert provider.limits == [settings.discovery_max_records]
     assert {p.name for p in result.prospects} == {"Pollería El Buen Sabor", "Café Luna"}
     assert result.excluded_chains == 2
     assert "Se ocultaron 2" in result.notice
@@ -87,3 +89,23 @@ def test_pipeline_can_show_chains_with_lower_score():
     assert kfc.potential_score < independent.potential_score
     assert kfc.score_reasons[0].startswith("−40")
     assert not independent.is_chain
+
+
+def test_pipeline_picks_the_best_and_rotates_ties_every_day(monkeypatch):
+    items = [record(i, f"Negocio {i}") for i in range(30)]
+    best = record(99, "Con celular", phone="+51987654321")
+
+    def names_on(day: int) -> list[str]:
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2026, 12, day, 13, tzinfo=tz)
+
+        monkeypatch.setattr("app.services.prospect_pipeline.datetime", Clock)
+        found = asyncio.run(run_prospect_pipeline("Comas", "all", 5, Provider([*items, best])))
+        return [prospect.name for prospect in found.prospects]
+
+    today = names_on(21)
+    assert today[0] == names_on(22)[0] == "Con celular"
+    assert today == names_on(21)
+    assert today != names_on(22)

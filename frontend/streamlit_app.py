@@ -63,7 +63,7 @@ def sidebar() -> dict[str, Any] | None:
     ss = _state()
     with st.sidebar:
         st.title("🎯 LeadHunter AI")
-        st.caption("Prospección B2B en Lima con datos abiertos de OpenStreetMap.")
+        st.caption("Prospección B2B en Lima con datos abiertos de Overture Maps y OpenStreetMap.")
         api_url = st.text_input("URL del backend", value=ss.api_url)
         ss.api_url = api_url
 
@@ -165,7 +165,7 @@ def search_tab(meta: dict[str, Any]) -> None:
         submitted = st.form_submit_button("Buscar negocios", type="primary")
 
     if submitted:
-        with st.spinner("Consultando OpenStreetMap (puede tardar unos segundos)…"):
+        with st.spinner("Buscando negocios (la primera vez por distrito puede tardar un minuto)…"):
             try:
                 ss.search_result = client().search(district, category, int(limit), independent_only)
             except ApiError as exc:

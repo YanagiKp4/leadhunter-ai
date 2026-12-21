@@ -4,8 +4,8 @@ MVP inicial de prospección comercial asistida para Lima Metropolitana.
 
 ## Incluye
 - FastAPI y documentación Swagger.
-- Descubrimiento inicial con OpenStreetMap, Nominatim y Overpass.
-- Normalización, deduplicación por ID externo y por mismo nombre a menos de 75 m (fusiona el nodo y el edificio de OSM del mismo negocio).
+- Búsqueda de negocios en Overture Maps (gratis, sin clave) con OpenStreetMap de respaldo, dentro del límite real del distrito.
+- Normalización, deduplicación por ID externo y por mismo nombre a menos de 75 m (fusiona los registros repetidos del mismo negocio).
 - Puntuación heurística explicada: cada prospecto trae `score_reasons` (de dónde sale cada punto) y `missing_data`.
 - Grafo inicial de LangGraph.
 - Configuración por variables de entorno y Docker.
@@ -34,6 +34,31 @@ POST `/api/v1/prospects/search`
 
 Categorías iniciales: `all`, `restaurant`, `shop`, `healthcare`, `office`, `hotel`.
 
+## De dónde salen los negocios
+- **Overture Maps** (fuente principal): datos abiertos y gratuitos, sin clave, que se publican cada mes. Trae
+  muchos más teléfonos y redes sociales que OpenStreetMap. DuckDB lee solo la zona del distrito; la primera
+  búsqueda de cada distrito tarda cerca de medio minuto y queda guardada `OVERTURE_CACHE_DAYS` días (7) en
+  `.cache/overture/`. Solo entran negocios con confianza de `OVERTURE_MIN_CONFIDENCE` (0,7) o más; colegios,
+  iglesias y oficinas públicas se descartan.
+- **OpenStreetMap** (respaldo): se usa si Overture falla o no tiene datos. `OVERTURE_ENABLED=false` la deja como única fuente.
+- Se usa el límite real del distrito, no un rectángulo, para no traer negocios vecinos. La excepción es el
+  Cercado de Lima: Nominatim no da su límite y pueden aparecer vecinos.
+- Se lee todo el distrito (hasta `DISCOVERY_MAX_RECORDS`, 5000), se eligen los de más puntaje y los empates rotan cada día.
+
+Los datos pueden estar viejos o incompletos: «sin web registrada» significa **por verificar**. Overture se
+publica con licencias abiertas (CDLA Permissive 2.0 y Apache 2.0): https://docs.overturemaps.org/attribution/
+
+### Puntaje (máximo 100)
+| Regla | Puntos |
+|---|---|
+| Base | 25 |
+| Solo redes sociales o enlaces de contacto (WhatsApp, Google), sin web propia | 30 |
+| Sin web registrada | 25 |
+| Celular / solo teléfono fijo o correo | 20 / 10 |
+| Rubro con demo (comida, belleza, tiendas) / otro rubro | 10 / 5 |
+| Tiene dirección | 5 |
+| Confianza de la fuente ≥ 0,9 / ≥ 0,8 | 10 / 5 |
+
 ## Configuración
 Copia `.env.example` a `.env`. Configura `NOMINATIM_USER_AGENT` con un contacto real.
 Supabase (leads) e IA son opcionales; Telegram queda preparado.
@@ -51,7 +76,8 @@ Puedes guardar los prospectos de una búsqueda y llevar su estado de venta:
 
 **Con Supabase (plan gratis):**
 1. Crea un proyecto en https://supabase.com y en el SQL Editor ejecuta, en orden,
-   `backend/migrations/0001_initial_schema.sql`, `0002_tenant_security_hardening.sql` y `0003_lead_pipeline.sql`.
+   `backend/migrations/0001_initial_schema.sql`, `0002_tenant_security_hardening.sql`, `0003_lead_pipeline.sql`,
+   `0004_supabase_auth_access.sql` y `0005_interesados.sql` (personas que piden un servicio en la web de la agencia).
 2. En `.env` pon `SUPABASE_URL`, `SUPABASE_ANON_KEY` (clave publishable/anon) y, solo en el backend,
    `SUPABASE_SERVICE_ROLE_KEY` (secret). `GET /health/db` confirma que el esquema quedó en `ready`.
 3. Crea tu usuario en Supabase (Authentication → Users), luego:
@@ -83,13 +109,12 @@ ya tiene equipo y web propios:
 
 - rubros corporativos: bancos, cajeros, casas de cambio, grifos, supermercados, tiendas por departamento,
   centros comerciales, cines, operadores de telefonía…;
-- elementos con `brand:wikidata` o `brand` en OpenStreetMap (así se marcan las cadenas);
+- negocios a los que la fuente asigna una marca (`brand`), como suele pasar con las cadenas;
 - nombres, marcas u operadores de una lista de cadenas y empresas grandes en Perú (BCP, Interbank, Plaza Vea,
   Tottus, Tambo+, Inkafarma, Mifarma, KFC, Bembos, Norky's, Primax, Claro…), en `backend/app/domain/prospects/chains.py`;
 - el mismo nombre en 3 o más locales de la misma búsqueda. Con 2 locales no se oculta, pero baja 20 puntos.
 
-Para compensar, se piden más resultados a Overpass (`OVERPASS_MAX_ELEMENTS`, 200). Si desmarcas la casilla,
-las cadenas aparecen con la columna «Tipo» y 40 puntos menos de potencial. ¿Falta una cadena? Añádela a la lista.
+Si desmarcas la casilla, las cadenas aparecen con la columna «Tipo» y 40 puntos menos de potencial. ¿Falta una cadena? Añádela a la lista.
 
 ## Contactos del negocio y mensaje de venta
 
@@ -102,10 +127,11 @@ En «Mis leads» → «Ficha del lead»:
     `GOOGLE_PLACES_INCLUDE_REVIEWS=true`, hasta 3 reseñas (sin nombres de autores). Una consulta por lead;
     se descarta el resultado si el nombre no coincide o está a más de 500 m. Un contador mensual
     (`.cache/google_places_usage.json`) corta en `GOOGLE_PLACES_MONTHLY_LIMIT` (900) para no pasar el
-    gratis (1.000 consultas/mes del SKU Text Search Enterprise en dic. 2026).
+    gratis (1.000 consultas/mes del SKU Text Search Enterprise en dic. 2026). Los datos de Google se muestran
+    al momento pero **no se guardan**: su política solo permite conservar el identificador del lugar (`place_id`).
 - **Analizar y crear mensaje** (`POST /api/v1/leads/{id}/sales-brief`): explica de qué trata el negocio, su
-  situación digital (sin web, solo redes, web caída, web con problemas…), qué ofrecerle (one page, carta
-  digital, catálogo, reservas, rediseño…) y redacta WhatsApp, correo y guion de llamada. Con IA (Groq/Ollama)
+  situación digital (sin web, solo redes, web caída, web con problemas…), qué ofrecerle (one page, catálogo con
+  pedido por WhatsApp, web empresarial, ficha de Google Maps o automatizaciones simples) y redacta WhatsApp, correo y guion de llamada. Con IA (Groq/Ollama)
   o, sin IA, con una plantilla. Nada se envía solo: el botón de WhatsApp abre el chat con el texto y tú lo envías.
 
 Se guarda en tablas que ya existían (sin migración nueva): contactos en `prospect_sources`
@@ -127,7 +153,7 @@ Con IA activa:
 - `POST /api/v1/prospects/outreach-draft` genera un borrador de mensaje (WhatsApp o correo) para un
   prospecto. Siempre queda en `approval_status: "pending"`; nunca se envía solo.
 
-Solo se envían a la IA datos públicos del negocio que vienen de OpenStreetMap.
+Solo se envían a la IA datos públicos del negocio que vienen de Overture Maps, OpenStreetMap o su propia web.
 
 ## Uso responsable de OpenStreetMap
 Si Overpass principal falla (502, 503, 504, 429, timeout o conexión), la búsqueda reintenta en los espejos de
@@ -164,9 +190,6 @@ Sin Supabase los leads viven en memoria. Con Supabase, la barra lateral pide ini
 (usuario creado en Supabase → Authentication → Users) y elegir o crear la empresa.
 
 ## Límites de esta entrega
-Todavía no incluye frontend React (hay interfaz Streamlit), integración Google Places/Apify/Hunter,
-notificaciones Telegram reales ni contacto automático. La puntuación es una heurística transparente,
-no una probabilidad de contratación. Los datos de OpenStreetMap pueden estar incompletos.
-
-Antes de escalar, añadir caché, rate limiting, persistencia, monitorización y respetar los términos
+Todavía no incluye notificaciones de Telegram ni la búsqueda automática de cada mañana. Nunca contacta a un negocio por su cuenta. La puntuación es una heurística transparente,
+no una probabilidad de contratación. Antes de escalar, añadir monitorización y respetar los términos
 y límites de cada proveedor. Los mensajes comerciales se mantendrán como borradores sujetos a aprobación.

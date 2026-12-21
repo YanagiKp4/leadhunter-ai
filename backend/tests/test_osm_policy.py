@@ -80,7 +80,7 @@ def test_geocode_is_persisted_and_reused_across_providers(tmp_path, counting_cli
     first = asyncio.run(make_provider(tmp_path).geocode_district("Los Olivos"))
     second = asyncio.run(make_provider(tmp_path).geocode_district("los olivos"))
 
-    assert first == second == AREA
+    assert first == second == {**AREA, "polygon": None}
     assert counting_client.gets == 1
     assert (tmp_path / "geocode.json").is_file()
 

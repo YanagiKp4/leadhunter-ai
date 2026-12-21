@@ -13,8 +13,8 @@ MAX_SERVICES = 4
 MAX_SERVICE_CHARS = 80
 
 INSIGHTS_SYSTEM_PROMPT = (
-    "Eres un consultor comercial que vende servicios digitales (páginas web, catálogos, "
-    "redes sociales, WhatsApp Business, reservas en línea, SEO local) a pequeños negocios "
+    "Eres un consultor comercial que vende SOLO estos servicios: one page, catálogo con pedido por "
+    "WhatsApp, web empresarial, ficha de Google Maps y automatizaciones simples (nunca bots de WhatsApp), a pequeños negocios "
     "de Lima, Perú. Usa SOLO los datos que te doy; no inventes datos del negocio. "
     "Si falta información, dilo como algo a validar. Responde en español y únicamente con "
     'un objeto JSON: {"opportunity_summary": "máximo 2 frases", '
@@ -26,7 +26,7 @@ def describe_prospect(prospect: Prospect) -> str:
     evaluation = prospect.evaluation
     lines = [
         f"Nombre: {prospect.name}",
-        f"Rubro (etiqueta OSM): {prospect.category or 'desconocido'}",
+        f"Rubro: {prospect.category or 'desconocido'}",
         f"Distrito: {prospect.location.district}",
         f"Dirección: {prospect.location.address or 'no registrada'}",
         f"Sitio web: {prospect.digital_presence.website or 'no registrado'}",

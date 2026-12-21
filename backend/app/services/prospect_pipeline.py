@@ -1,4 +1,5 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 
 from app.agents.graph import build_graph, prospect_graph
 from app.core.config import settings
@@ -13,9 +14,16 @@ from app.domain.prospects.normalization import (
     deduplicate_records,
     normalize_discovery_record,
 )
+from app.domain.prospects.scoring import score_prospect
 from app.schemas.prospect import Prospect, SearchResponse, SourceEvidence
 from app.services.discovery import DiscoveryProvider
 from app.services.llm import LLMProvider
+
+
+def _daily_order(external_id: str, now: datetime) -> str:
+    """Order among equal scores that changes every day (Lima time) and is stable within the day."""
+    day = (now - timedelta(hours=5)).date()
+    return sha256(f"{day}:{external_id}".encode()).hexdigest()
 
 
 async def run_prospect_pipeline(
@@ -27,9 +35,8 @@ async def run_prospect_pipeline(
     *,
     independent_only: bool = True,
 ) -> SearchResponse:
-    # Ask for more than shown: chains are filtered out afterwards.
-    fetch = min(limit * 4, settings.overpass_max_elements) if independent_only else limit
-    raw = await provider.search(district=district, category=category, limit=max(fetch, limit))
+    # Read the whole district: chains are hidden and the best ones are chosen afterwards.
+    raw = await provider.search(district=district, category=category, limit=settings.discovery_max_records)
     now = datetime.now(UTC)
     unique = deduplicate_records(raw)
     counts = name_counts(unique)
@@ -39,11 +46,20 @@ async def run_prospect_pipeline(
     if independent_only:
         kept = [item for item in unique if not verdicts[item["external_id"]].is_chain]
         excluded = len(unique) - len(kept)
-        unique = kept[:limit]
-    normalized = [
-        normalize_discovery_record(item, district, observed_at=now)
-        for item in unique
-    ]
+        unique = kept
+    penalties = {
+        external_id: CHAIN_SCORE_PENALTY if verdict.is_chain
+        else CHAIN_SCORE_PENALTY // 2 if branches[external_id] else 0
+        for external_id, verdict in verdicts.items()
+    }
+
+    def rank(item: DomainProspect) -> tuple[int, str]:
+        score = score_prospect(item).evaluation.potential_score
+        return -max(0, score - penalties[item.external_id]), _daily_order(item.external_id, now)
+
+    normalized = sorted(
+        (normalize_discovery_record(item, district, observed_at=now) for item in unique), key=rank,
+    )[:limit]
     graph = prospect_graph if llm is None else build_graph(
         llm, max_ai_prospects=min(settings.llm_max_prospects, limit),
     )
@@ -95,6 +111,8 @@ async def run_prospect_pipeline(
         district=district, category=category, total_found=len(prospects), prospects=prospects,
         excluded_chains=excluded,
     )
+    if prospects:
+        response.source = prospects[0].evidence[0].source_name
     if excluded:
         response.notice += (
             f" Se ocultaron {excluded} cadenas, franquicias o empresas grandes (bancos, grifos,"

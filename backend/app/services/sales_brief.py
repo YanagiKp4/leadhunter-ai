@@ -8,6 +8,7 @@ import logging
 import re
 from datetime import UTC, datetime
 
+from app.domain.prospects.contacts import is_social_profile
 from app.schemas.enrichment import (
     SITUATION_LABELS,
     LeadEnrichment,
@@ -15,7 +16,6 @@ from app.schemas.enrichment import (
     SalesBriefRequest,
 )
 from app.schemas.lead import Lead
-from app.services.enrichment import is_social_profile
 from app.services.llm import LLMError, LLMProvider
 
 logger = logging.getLogger(__name__)
@@ -26,44 +26,44 @@ MAX_TALKING_POINTS = 4
 CATEGORY_OFFERS: tuple[tuple[tuple[str, ...], str, str], ...] = (
     (("restaurant", "cafe", "fast_food", "food", "bar", "pub", "ice_cream", "restaurante", "pollería", "cafetería"),
      "restaurante o café",
-     "One page con carta digital (QR), pedidos y reservas por WhatsApp y ubicación en Google Maps"),
+     "One page con carta digital y pedidos por WhatsApp"),
     (("bakery", "pastry", "confectionery", "panadería", "pastelería"),
      "panadería o pastelería",
-     "Catálogo en línea de productos y tortas con pedidos por WhatsApp"),
+     "Catálogo de productos y tortas con pedido por WhatsApp"),
     (("hairdresser", "beauty", "spa", "nail", "barber", "peluquería", "salón", "barbería"),
      "salón de belleza o barbería",
-     "One page con servicios, precios, galería y reserva de citas por WhatsApp"),
+     "One page con servicios, precios, galería y citas por WhatsApp"),
     (("dentist", "doctor", "clinic", "hospital", "health", "pharmacy", "optician", "veterinary",
       "dentista", "clínica", "farmacia", "veterinaria", "consultorio"),
      "negocio de salud",
-     "Web profesional con especialidades, reserva de citas y botón de WhatsApp"),
+     "Web empresarial con especialidades y citas por WhatsApp"),
     (("hotel", "hostel", "guest_house", "motel", "hospedaje", "hostal"),
      "hospedaje",
-     "Web con galería de habitaciones y reservas directas (sin comisión de plataformas)"),
+     "Web empresarial con galería de habitaciones y consultas por WhatsApp"),
     (("clothes", "shoes", "boutique", "fashion", "jewelry", "ropa", "zapatería"),
      "tienda de ropa o accesorios",
-     "Catálogo en línea / tienda virtual con pedidos por WhatsApp"),
+     "Catálogo con pedido por WhatsApp"),
     (("office", "lawyer", "accountant", "estate_agent", "insurance", "company", "abogado", "contador"),
      "empresa de servicios profesionales",
-     "Web corporativa (one page) con servicios, casos y formulario de contacto"),
-    (("shop", "supermarket", "convenience", "hardware", "electronics", "mobile_phone", "tienda", "ferretería"),
+     "Web empresarial con servicios y formulario de contacto"),
+    (("shop", "supermarket", "convenience", "hardware", "electronics", "mobile_phone", "store", "tienda", "ferretería"),
      "tienda",
-     "Catálogo en línea con pedidos por WhatsApp y ficha optimizada en Google Maps"),
+     "Catálogo con pedido por WhatsApp y ficha de Google Maps"),
 )
-DEFAULT_BUSINESS = ("negocio local", "One page con sus servicios, botón de WhatsApp y ubicación en Google Maps")
+DEFAULT_BUSINESS = ("negocio local", "One page con sus servicios y botón de WhatsApp")
 
 SITUATION_OFFERS = {
-    "only_social": "Página web propia (one page) conectada a sus redes y WhatsApp, para no depender solo de Facebook/Instagram",
-    "website_down": "Recuperar su web (dominio y hosting) y renovarla como one page rápida y adaptada a celular",
-    "website_weak": "Rediseño de su web: adaptada a celular, segura (HTTPS), rápida y con botón de WhatsApp",
-    "website_ok": "Mejoras de conversión: SEO local, Google Business Profile y automatización de WhatsApp",
-    "not_audited": "Revisión gratuita de su web y propuesta de mejoras",
+    "only_social": "One page propia conectada a sus redes y WhatsApp, para no depender solo de Facebook/Instagram",
+    "website_down": "One page nueva, rápida y adaptada a celular, para reemplazar la web que no carga",
+    "website_weak": "Web empresarial renovada: adaptada a celular, segura (HTTPS), rápida y con botón de WhatsApp",
+    "website_ok": "Ficha de Google Maps completa o una automatización simple (por ejemplo, avisos de pedidos)",
+    "not_audited": "Revisión gratuita de su web para ver si conviene renovarla",
 }
 
 BRIEF_SYSTEM_PROMPT = (
-    "Eres un vendedor consultivo que ofrece servicios digitales (páginas web, one page, landing, "
-    "catálogos en línea, tiendas virtuales, carta digital, reservas, WhatsApp Business, SEO local) "
-    "a pequeños negocios de Lima, Perú. Con SOLO los datos públicos que te doy: explica de qué trata "
+    "Eres un vendedor consultivo que ofrece SOLO estos servicios: one page, catálogo con pedido "
+    "por WhatsApp, web empresarial, ficha de Google Maps y automatizaciones simples. Nunca ofrezcas bots "
+    "de WhatsApp ni otros servicios. Les escribes a pequeños negocios de Lima, Perú. Con SOLO los datos públicos que te doy: explica de qué trata "
     "el negocio, propone la oferta más adecuada a su situación digital y escribe el primer contacto. "
     "No inventes datos (precios, clientes, cifras, reseñas, nombres de dueños). Si algo no se sabe, no "
     "lo afirmes. Tono peruano cercano y profesional, de usted, sin presión, sin promesas exageradas; "
@@ -84,7 +84,8 @@ def business_profile(lead: Lead, enrichment: LeadEnrichment | None) -> tuple[str
     text = " ".join(filter(None, [
         lead.category, enrichment.place.primary_type if enrichment and enrichment.place else None, lead.name,
     ])).lower()
-    tokens = set(re.split(r"[^\wáéíóúñ]+", text))
+    # "fast_food" is a keyword by itself; "flowers_and_gifts_store" is recognized by its last word.
+    tokens = set(re.split(r"\W+", text)) | {word.rsplit("_", 1)[-1] for word in re.split(r"\W+", text)}
     for keywords, label, offer in CATEGORY_OFFERS:
         if tokens.intersection(keywords):
             return label, offer

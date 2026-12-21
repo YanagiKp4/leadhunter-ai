@@ -46,7 +46,7 @@ def test_prospect_entity_validates_identity_and_scores():
     assert isinstance(scored, Prospect)
     assert scored.external_id == "osm:node:1"
     assert scored.evaluation is not None
-    assert scored.evaluation.potential_score == 85
+    assert scored.evaluation.potential_score == 75
     assert scored.evaluation.data_confidence_score == 100
 
 
@@ -80,11 +80,11 @@ def test_scoring_explanation_matches_existing_rules():
     scored = score_prospect(prospect)
 
     assert scored.evaluation is not None
-    assert scored.evaluation.potential_score == 65
+    assert scored.evaluation.potential_score == 50
     assert scored.evaluation.data_confidence_score == 100
     assert scored.evaluation.recommended_services == (
-        "Auditoría de presencia digital",
-        "Atención y consultas por WhatsApp",
+        "Web empresarial",
+        "Ficha de Google Maps",
     )
     assert "sitio web registrado" in scored.evaluation.opportunity_summary
     assert "Nombre identificado" in scored.evaluation.confidence.reasons

@@ -1,4 +1,7 @@
+import logging
 from typing import NotRequired, Protocol, TypedDict, runtime_checkable
+
+logger = logging.getLogger(__name__)
 
 SUPPORTED_DISCOVERY_CATEGORIES = frozenset({
     "all",
@@ -24,6 +27,8 @@ class DiscoveryRecord(TypedDict):
     brand: NotRequired[str | None]
     brand_wikidata: NotRequired[str | None]
     operator: NotRequired[str | None]
+    source_name: NotRequired[str]
+    source_confidence: NotRequired[float | None]
 
 
 class DiscoveryError(Exception):
@@ -60,3 +65,19 @@ class DiscoveryProvider(Protocol):
         limit: int,
     ) -> list[DiscoveryRecord]:
         ...
+
+
+class FallbackDiscoveryProvider:
+    """Uses the backup when the main provider fails or knows no business in the district."""
+
+    def __init__(self, primary: DiscoveryProvider, backup: DiscoveryProvider) -> None:
+        self.primary = primary
+        self.backup = backup
+
+    async def search(self, *, district: str, category: str, limit: int) -> list[DiscoveryRecord]:
+        try:
+            records = await self.primary.search(district=district, category=category, limit=limit)
+        except (DiscoveryProviderError, DiscoveryTimeoutError) as exc:
+            logger.warning("Main discovery source failed, using the backup: error_type=%s", type(exc).__name__)
+            records = []
+        return records or await self.backup.search(district=district, category=category, limit=limit)

@@ -78,7 +78,7 @@ Puedes guardar los prospectos de una búsqueda y llevar su estado de venta:
 1. Crea un proyecto en https://supabase.com y en el SQL Editor ejecuta, en orden,
    `backend/migrations/0001_initial_schema.sql`, `0002_tenant_security_hardening.sql`, `0003_lead_pipeline.sql`,
    `0004_supabase_auth_access.sql`, `0005_interesados.sql` (personas que piden un servicio en la web de la agencia)
-   y `0006_negocios_enviados.sql` (para no repetir negocios en la selección diaria).
+   y `0006_daily_selection.sql` (permisos de la selección diaria).
 2. En `.env` pon `SUPABASE_URL`, `SUPABASE_ANON_KEY` (clave publishable/anon) y, solo en el backend,
    `SUPABASE_SERVICE_ROLE_KEY` (secret). `GET /health/db` confirma que el esquema quedó en `ready`.
 3. Crea tu usuario en Supabase (Authentication → Users), luego:
@@ -159,12 +159,15 @@ Solo se envían a la IA datos públicos del negocio que vienen de Overture Maps,
 ## Negocios del día por Telegram
 
 `.github/workflows/daily.yml` corre a las 8:07 a. m. de Lima (y a mano en Actions → «Negocios del día» → Run workflow).
-Elige un distrito por día y hasta 10 negocios independientes que no se hayan enviado antes ni estén en «Mis leads»,
+Elige un distrito por día y hasta 10 negocios independientes, los guarda en «Mis leads» como «Nuevo» y te los envía,
 turnando cuatro situaciones: sin web (por verificar), solo redes, web caída y web con problemas. Si hay menos de 10
 buenos, envía menos y lo dice. Los precios y las demos salen de `/catalogo.json` de la web de la agencia.
 Nunca escribe a un negocio: tú recibes el borrador y decides.
 
-- **Prueba en seco** (no envía ni guarda nada, y no descuenta los ya enviados), desde `backend/`:
+Mientras un negocio siga en «Nuevo» puede volver a salir. Al cambiar su estado en «Mis leads» (Contactado, Ganado…)
+deja de salir; si no quiso, ponlo en «Descartado» y, si quieres, anota el motivo.
+
+- **Prueba en seco** (no envía ni guarda nada, y no descuenta los ya trabajados), desde `backend/`:
   `python -m app.daily --dry-run vista.html`. Con `--district "Comas"` eliges el distrito.
 - **Secrets** (Settings → Secrets and variables → Actions): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DAILY_TENANT_ID` y `NOMINATIM_USER_AGENT`.

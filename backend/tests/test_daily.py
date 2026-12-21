@@ -77,8 +77,8 @@ def test_districts_take_turns_and_a_wrong_name_is_reported():
 
 def test_nothing_is_repeated_by_id_phone_or_name():
     items = [
-        prospect(1),                                    # already sent
-        prospect(2, phone="51900000099"),               # same phone as one already sent
+        prospect(1),                                    # already worked
+        prospect(2, phone="51900000099"),               # same phone as one already worked
         prospect(3), prospect(4, phone="900 000 003"),  # same phone as the previous one
         prospect(5, name="NEGOCIO 3"),                  # same name
         prospect(6, is_chain=True), prospect(7, phone=None),  # a chain; nobody to talk to
@@ -149,13 +149,13 @@ class FakeSupabase(SupabaseRest):
     async def rest(self, method, table, **kwargs):
         self.calls.append((method, table))
         if method == "POST":
-            self.stored.append(kwargs["json"])
-            return None
-        if table == "prospects":
-            return [{"external_id": "overture:2", "phone": None}]
-        # More than one page of old rows: the last page must be read too.
-        rows = [{"external_id": f"old:{n:04}", "telefono": None} for n in range(1000)]
-        rows.append({"external_id": "overture:1", "telefono": None})
+            self.stored.append((table, kwargs["json"]))
+            return [{"id": f"id-{row['external_id']}", "external_id": row["external_id"]} for row in kwargs["json"]
+                    ] if table == "prospects" else None
+        assert kwargs["params"]["lead_status"] == "neq.new"
+        # More than one page of worked leads: the last page must be read too.
+        rows = [{"external_id": f"old:{n:04}", "phone": None} for n in range(1000)]
+        rows += [{"external_id": "overture:1", "phone": None}, {"external_id": "x", "phone": "900000002"}]
         offset = int(kwargs["params"]["offset"])
         return rows[offset:offset + 1000]
 
@@ -196,17 +196,19 @@ def world(monkeypatch):
     return state
 
 
-def test_a_run_skips_what_was_sent_and_remembers_the_rest(world):
+def test_a_run_skips_what_was_worked_and_saves_the_rest_in_mis_leads(world):
     assert asyncio.run(daily.run()) == 3
     assert len(world.sent) == 4 and "solo encontré 3" in world.sent[0]
-    assert [row["external_id"] for row in FakeSupabase.stored] == ["overture:3", "overture:4", "overture:5"]
+    (leads, rows), (scores, _) = FakeSupabase.stored
+    assert (leads, scores) == ("prospects", "prospect_scores")
+    assert [row["external_id"] for row in rows] == ["overture:3", "overture:4", "overture:5"]
+    assert not any("lead_status" in row or "lead_notes" in row for row in rows)  # the owner's, never overwritten
 
 
-def test_if_telegram_fails_only_what_was_sent_is_remembered(world):
-    world.fail_after = 2  # the header and one business
+def test_a_telegram_failure_stops_the_run(world):
+    world.fail_after = 2
     with pytest.raises(daily.DailyError):
         asyncio.run(daily.run())
-    assert [row["external_id"] for row in FakeSupabase.stored] == ["overture:3"]
 
 
 def test_dry_run_sends_and_stores_nothing(world, tmp_path):

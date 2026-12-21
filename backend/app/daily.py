@@ -1,6 +1,6 @@
 """Every morning: pick up to 10 independent businesses and send them to the owner's Telegram.
 
-    python -m app.daily                            # chooses, sends to the owner and remembers them
+    python -m app.daily                            # chooses, saves them in "Mis leads" and sends them
     python -m app.daily --dry-run preview.html     # chooses and writes a preview; sends and stores nothing
 
 Businesses are never contacted: the owner reads each draft and decides. The repository is public and
@@ -26,6 +26,7 @@ from app.domain.geography import resolve_lima_district
 from app.domain.prospects.chains import normalize_name
 from app.domain.prospects.contacts import is_social_profile, whatsapp_number
 from app.integrations.supabase_rest import SupabaseRest
+from app.repositories.leads import AccessContext, SupabaseLeadRepository
 from app.schemas.enrichment import LeadEnrichment, SalesBrief, SalesBriefRequest
 from app.schemas.lead import Lead
 from app.schemas.prospect import Prospect
@@ -69,6 +70,7 @@ class DailyError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Pick:
+    prospect: Prospect
     lead: Lead
     enrichment: LeadEnrichment
     brief: SalesBrief
@@ -87,14 +89,14 @@ def district_for(day: date, districts: str) -> str:
     return names[day.toordinal() % len(names)]
 
 
-def fresh_prospects(prospects: Iterable[Prospect], sent_ids: set[str], sent_phones: set[str]) -> list[Prospect]:
-    """Independent, contactable and never sent, neither by id nor by phone; the order is kept."""
-    seen = set(sent_phones)
+def fresh_prospects(prospects: Iterable[Prospect], worked_ids: set[str], worked_phones: set[str]) -> list[Prospect]:
+    """Independent, contactable and not worked yet, neither by id nor by phone; the order is kept."""
+    seen = set(worked_phones)
     fresh = []
     for item in prospects:
         phone = normalize_pe_phone(item.phone or "")
         keys = {normalize_name(item.name), phone} - {None, ""}
-        if item.is_chain or item.external_id in sent_ids or keys & seen:
+        if item.is_chain or item.external_id in worked_ids or keys & seen:
             continue
         if not (phone or item.email or is_social_profile(item.website)):
             continue
@@ -115,7 +117,7 @@ async def _pick(prospect: Prospect, auditor: WebAuditor, slots: asyncio.Semaphor
             break
     if situation not in SITUATIONS or (audit and not audit.reachable and audit.status_code in BLOCKED_STATUS):
         return None
-    return Pick(lead, enrichment, await build_sales_brief(lead, enrichment, request, None))
+    return Pick(prospect, lead, enrichment, await build_sales_brief(lead, enrichment, request, None))
 
 
 async def choose(prospects: list[Prospect], auditor: WebAuditor, limit: int = DAILY_COUNT) -> list[Pick]:
@@ -189,12 +191,15 @@ def build_message(pick: Pick, catalog: dict, position: int, total: int) -> str:
     return "\n".join(lines)
 
 
+FOOTER = "Cuando trabajes uno, cambia su estado en Mis leads y ya no volverá a salir."
+
+
 def build_header(district: str, count: int) -> str:
     if count >= DAILY_COUNT:
-        return f"<b>Negocios de hoy en {escape(district)}: {count}</b>\nTú decides a quién escribirle."
+        return f"<b>Negocios de hoy en {escape(district)}: {count}</b>\nTú decides a quién escribirle. {FOOTER}"
     return (
         f"<b>Hoy solo encontré {count} negocios buenos en {escape(district)}</b>\n"
-        "Prefiero enviarte menos que rellenar con negocios que no encajan."
+        f"Prefiero enviarte menos que rellenar con negocios que no encajan. {FOOTER}"
     )
 
 
@@ -209,20 +214,19 @@ async def fetch_catalog() -> dict:
     raise DailyError("No se pudo leer /catalogo.json de la web")
 
 
-async def read_sent(client: SupabaseRest, tenant_id: str) -> tuple[set[str], set[str]]:
-    """Ids and phones already sent, plus the ones already saved in "Mis leads"."""
+async def read_worked(client: SupabaseRest, tenant_id: str) -> tuple[set[str], set[str]]:
+    """Ids and phones of the leads the owner moved out of "Nuevo": contacted, won, discarded..."""
     ids: set[str] = set()
     phones: set[str] = set()
-    for table, phone_column in (("negocios_enviados", "telefono"), ("prospects", "phone")):
-        for offset in range(0, sys.maxsize, PAGE):
-            rows = await client.rest("GET", table, access_token=None, params={
-                "select": f"external_id,{phone_column}", "tenant_id": f"eq.{tenant_id}",
-                "order": "external_id", "limit": str(PAGE), "offset": str(offset),
-            }) or []
-            ids |= {row["external_id"] for row in rows}
-            phones |= {normalize_pe_phone(row[phone_column] or "") for row in rows} - {None}
-            if len(rows) < PAGE:
-                break
+    for offset in range(0, sys.maxsize, PAGE):
+        rows = await client.rest("GET", "prospects", access_token=None, params={
+            "select": "external_id,phone", "tenant_id": f"eq.{tenant_id}", "lead_status": "neq.new",
+            "order": "external_id", "limit": str(PAGE), "offset": str(offset),
+        }) or []
+        ids |= {row["external_id"] for row in rows}
+        phones |= {normalize_pe_phone(row["phone"] or "") for row in rows} - {None}
+        if len(rows) < PAGE:
+            break
     return ids, phones
 
 
@@ -267,31 +271,29 @@ def preview_page(messages: list[str]) -> str:
 
 async def run(*, preview: Path | None = None, district: str | None = None) -> int:
     supabase = None
-    sent_ids: set[str] = set()
-    sent_phones: set[str] = set()
+    worked: tuple[set[str], set[str]] = (set(), set())
     if preview is None:
         _require_settings()
         supabase = SupabaseRest(settings.supabase_url, settings.supabase_service_role_key.get_secret_value())
-        sent_ids, sent_phones = await read_sent(supabase, settings.daily_tenant_id)
+        worked = await read_worked(supabase, settings.daily_tenant_id)
     district = district_for(lima_today(), district or settings.daily_districts)
     catalog = await fetch_catalog()
     found = await run_prospect_pipeline(district, "all", settings.discovery_max_records, get_discovery_provider())
-    picks = await choose(fresh_prospects(found.prospects, sent_ids, sent_phones), get_web_auditor())
+    picks = await choose(fresh_prospects(found.prospects, *worked), get_web_auditor())
     header = build_header(district, len(picks))
     messages = [build_message(pick, catalog, number, len(picks)) for number, pick in enumerate(picks, start=1)]
     if preview is not None:
         preview.write_text(preview_page([header, *messages]), encoding="utf-8")
         return len(picks)
+    if picks:  # saved first: every business in Telegram can then be marked in "Mis leads"
+        await SupabaseLeadRepository(supabase).save(
+            AccessContext(settings.daily_tenant_id), [pick.prospect for pick in picks],
+        )
     async with httpx.AsyncClient(timeout=30) as client:
         await send_telegram(client, header)
-        for pick, message in zip(picks, messages, strict=True):
+        for message in messages:
             await asyncio.sleep(1.1)  # Telegram asks for at most one message per second in a chat
             await send_telegram(client, message)
-            # Stored one by one: if the run stops halfway, what was sent is not sent again.
-            await supabase.rest("POST", "negocios_enviados", access_token=None, prefer="return=minimal", json={
-                "tenant_id": settings.daily_tenant_id, "external_id": pick.lead.external_id,
-                "telefono": next(iter(pick.enrichment.phones), None),
-            })
     return len(picks)
 
 

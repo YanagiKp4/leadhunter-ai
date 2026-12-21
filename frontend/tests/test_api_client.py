@@ -76,6 +76,14 @@ def test_connection_error_is_wrapped():
         make_client(handler).meta()
 
 
+def test_a_web_page_instead_of_the_backend_is_explained():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, html="<!doctype html><title>Streamlit</title>")
+
+    with pytest.raises(ApiError, match="no el backend"):
+        make_client(handler).meta()
+
+
 def test_login_returns_token():
     def handler(request: httpx.Request) -> httpx.Response:
         assert json.loads(request.content) == {"email": "a@b.pe", "password": "pw"}

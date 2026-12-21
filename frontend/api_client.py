@@ -53,7 +53,12 @@ class LeadHunterClient:
             raise ApiError(_error_detail(response), response.status_code)
         if not response.content:
             return None
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as exc:  # e.g. the panel's own address, which answers with a web page
+            raise ApiError(
+                f"En {self.base_url} hay una página web, no el backend. Suele estar en http://localhost:8000.",
+            ) from exc
 
     # -- catalog and health -------------------------------------------------------
     def meta(self) -> dict[str, Any]:

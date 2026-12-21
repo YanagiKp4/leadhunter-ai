@@ -24,6 +24,37 @@ AUDIT_LABELS: dict[str, str] = {
     "checked_at": "Revisado",
 }
 
+# The sources name the business type in English.
+CATEGORY_LABELS = {
+    "restaurant": "Restaurante", "fast_food": "Comida rápida", "cafe": "Café", "bar": "Bar", "bakery": "Panadería",
+    "beauty": "Belleza", "hairdresser": "Peluquería", "wellness_service": "Bienestar y spa",
+    "personal_care_and_beauty_store": "Tienda de belleza", "shop": "Tienda", "clothes": "Ropa",
+    "convenience": "Bodega", "hardware": "Ferretería", "electronics": "Electrónica", "pharmacy": "Farmacia",
+    "books_music_and_video_store": "Librería y música", "flowers_and_gifts_store": "Flores y regalos",
+    "arts_crafts_and_hobby_store": "Manualidades", "sporting_goods_store": "Deportes",
+    "animal_or_pet_service": "Mascotas", "animal_and_pet_store": "Mascotas",
+    "dentist": "Dentista", "optician": "Óptica", "health_care": "Salud", "hospital": "Clínica u hospital",
+    "outpatient_care_facility": "Centro médico", "medical_service": "Servicio médico",
+    "specialized_health_care": "Salud especializada", "diagnostics_imaging_or_lab_service": "Laboratorio",
+    "physical_medicine_and_rehabilitation": "Rehabilitación", "behavioral_or_mental_health_clinic": "Salud mental",
+    "reproductive_perinatal_and_womens_care": "Salud de la mujer",
+    "hotel": "Hotel", "guest_house": "Hospedaje", "gym": "Gimnasio", "sport_or_fitness_facility": "Centro deportivo",
+    "car_repair": "Taller mecánico", "vehicle_parts_store": "Repuestos", "company": "Empresa", "lawyer": "Abogado",
+    "manufacturer": "Fabricante", "supplier_or_distributor": "Distribuidor", "home_service": "Servicio a domicilio",
+    "building_or_construction_service": "Construcción", "technical_service": "Servicio técnico",
+    "event_or_party_service": "Eventos", "travel_service": "Viajes", "media_service": "Medios",
+    "financial_service": "Finanzas", "printing_service": "Imprenta", "laundry_service": "Lavandería",
+    "family_service": "Servicio familiar", "rental_service": "Alquiler",
+}
+
+
+def category_label(category: str | None) -> str:
+    """Spanish name of the business type; an unknown one is shown readable, as the source wrote it."""
+    if not category:
+        return ""
+    return CATEGORY_LABELS.get(category, category.replace("_", " ").capitalize())
+
+
 PROSPECT_COLUMNS = [
     "Guardar", "Nombre", "Rubro", "Tipo", "Potencial", "Confianza", "Teléfono", "Web", "Dirección", "external_id",
 ]
@@ -37,7 +68,7 @@ def prospects_frame(prospects: list[dict[str, Any]]) -> pd.DataFrame:
         {
             "Guardar": False,
             "Nombre": p["name"],
-            "Rubro": p.get("category") or "",
+            "Rubro": category_label(p.get("category")),
             "Tipo": "Cadena / empresa grande" if p.get("is_chain") else "Independiente",
             "Potencial": p.get("potential_score"),
             "Confianza": p.get("data_confidence_score"),

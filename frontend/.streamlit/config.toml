@@ -1,0 +1,29 @@
+# Graphite and stone: one dark, neutral look for the whole panel (no light mode).
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "dark"
+primaryColor = "#7d7568"
+backgroundColor = "#1c1c1e"
+secondaryBackgroundColor = "#262628"
+textColor = "#e6e3dd"
+linkColor = "#c9bfae"
+borderColor = "#3a3a3c"
+font = "'Instrument Sans':https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap"
+headingFontSizes = ["1.9rem", "1.5rem", "1.2rem", "1.05rem", "1rem", "0.9rem"]
+headingFontWeights = [600, 600, 600, 600, 500, 500]
+metricValueFontSize = "1.6rem"
+baseRadius = "6px"
+paddingTop = "1rem"
+dataframeBorderColor = "#333335"
+dataframeHeaderBackgroundColor = "#262628"
+redColor = "#c4746b"
+greenColor = "#87a083"
+yellowColor = "#c2a468"
+blueColor = "#8296a8"
+
+[theme.sidebar]
+backgroundColor = "#161617"
+secondaryBackgroundColor = "#222224"
+borderColor = "#333335"

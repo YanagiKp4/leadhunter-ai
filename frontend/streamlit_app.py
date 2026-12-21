@@ -23,9 +23,12 @@ from ui_helpers import (
     whatsapp_link,
 )
 
+# Table links show only the domain, not the whole address.
+WEB_COLUMN = st.column_config.LinkColumn(display_text=r"^(?:https?://)?(?:www\.)?([^/?#]+)")
+
 DEFAULT_API_URL = os.getenv("LEADHUNTER_API_URL", "http://localhost:8000")
 
-st.set_page_config(page_title="LeadHunter AI", page_icon="🎯", layout="wide")
+st.set_page_config(page_title="LeadHunter AI", page_icon=":material/travel_explore:", layout="wide")
 
 
 # -- session ------------------------------------------------------------------------
@@ -62,35 +65,45 @@ def load_meta(api_url: str) -> dict[str, Any]:
 def sidebar() -> dict[str, Any] | None:
     ss = _state()
     with st.sidebar:
-        st.title("🎯 LeadHunter AI")
-        st.caption("Prospección B2B en Lima con datos abiertos de Overture Maps y OpenStreetMap.")
-        api_url = st.text_input("URL del backend", value=ss.api_url)
-        ss.api_url = api_url
-
+        st.header("LeadHunter AI")
+        st.caption("Negocios de Lima que necesitan ayuda digital.")
+        connection = st.container()
         try:
             meta = load_meta(ss.api_url)
         except ApiError as exc:
+            _connection_settings(connection, expanded=True)
             st.error(str(exc))
             st.info("Arranca el backend con: `uvicorn app.main:app --reload` (carpeta backend).")
             return None
 
         if meta["storage"] == "memory":
-            st.success("Modo local: los leads se guardan en memoria mientras el backend esté encendido.")
+            st.caption("Modo local: los leads se guardan en memoria mientras el backend esté encendido.")
         else:
             _supabase_account(meta)
 
-        st.divider()
         st.subheader("Tus datos para los mensajes")
         ss.sender_name = st.text_input("Tu nombre", value=ss.sender_name)
         ss.sender_business = st.text_input("Tu marca o agencia (opcional)", value=ss.sender_business)
 
-        st.divider()
-        st.caption(
-            "IA: " + ("activada" if meta["llm_enabled"] else "desactivada (LLM_PROVIDER=none)")
-            + " · PageSpeed: " + ("sí" if meta["pagespeed_enabled"] else "no")
-            + " · Google Places: " + ("sí" if meta.get("google_places_enabled") else "no")
-        )
+        _connection_settings(connection, expanded=False)
+        with connection.expander("Funciones activas", icon=":material/tune:"):
+            for name, enabled in (
+                ("Mensajes con IA", meta["llm_enabled"]),
+                ("Velocidad web (PageSpeed)", meta["pagespeed_enabled"]),
+                ("Google Places", meta.get("google_places_enabled")),
+            ):
+                st.caption(f"{name}: {'activado' if enabled else 'desactivado'}")
     return meta
+
+
+def _connection_settings(container: Any, *, expanded: bool) -> None:
+    ss = _state()
+
+    def apply() -> None:
+        ss.api_url = ss.api_url_input.strip()
+
+    with container.expander("Conexión", icon=":material/lan:", expanded=expanded):
+        st.text_input("URL del backend", value=ss.api_url, key="api_url_input", on_change=apply)
 
 
 def _supabase_account(meta: dict[str, Any]) -> None:
@@ -159,10 +172,11 @@ def search_tab(meta: dict[str, Any]) -> None:
         category = col2.selectbox("Rubro", list(categories), format_func=categories.get)
         limit = col3.number_input("Máximo", min_value=1, max_value=100, value=30, step=5)
         independent_only = st.checkbox(
-            "Solo negocios independientes (oculta cadenas, franquicias, bancos, grifos y supermercados)",
+            "Solo negocios independientes",
             value=True,
+            help="Oculta cadenas, franquicias, bancos, grifos y supermercados.",
         )
-        submitted = st.form_submit_button("Buscar negocios", type="primary")
+        submitted = st.form_submit_button("Buscar negocios", type="primary", icon=":material/search:")
 
     if submitted:
         with st.spinner("Buscando negocios (la primera vez por distrito puede tardar un minuto)…"):
@@ -174,7 +188,7 @@ def search_tab(meta: dict[str, Any]) -> None:
 
     result = ss.search_result
     if not result:
-        st.info("Elige un distrito y un rubro para empezar.")
+        st.caption("Elige un distrito y un rubro para empezar.")
         return
 
     prospects: list[dict[str, Any]] = result["prospects"]
@@ -192,20 +206,24 @@ def search_tab(meta: dict[str, Any]) -> None:
         column_config={
             "Guardar": st.column_config.CheckboxColumn(default=False),
             "Potencial": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d"),
-            "Confianza": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d"),
-            "Web": st.column_config.LinkColumn(),
+            "Confianza": st.column_config.NumberColumn(format="%d"),
+            "Web": WEB_COLUMN,
+            "Tipo": st.column_config.TextColumn() if any(p.get("is_chain") for p in prospects) else None,
             "external_id": None,
         },
         key="search_editor",
     )
     selected_ids = set(edited.loc[edited["Guardar"], "external_id"])
 
-    col_save, col_all = st.columns(2)
     to_save: list[dict[str, Any]] = []
-    if col_save.button(f"Guardar seleccionados ({len(selected_ids)})", disabled=not selected_ids):
-        to_save = [p for p in prospects if p["external_id"] in selected_ids]
-    if col_all.button(f"Guardar todos ({len(prospects)})"):
-        to_save = prospects
+    with st.container(horizontal=True):
+        if st.button(
+            f"Guardar seleccionados ({len(selected_ids)})", type="primary", icon=":material/bookmark_add:",
+            disabled=not selected_ids,
+        ):
+            to_save = [p for p in prospects if p["external_id"] in selected_ids]
+        if st.button(f"Guardar todos ({len(prospects)})"):
+            to_save = prospects
     if to_save:
         if not can_use_leads(meta):
             st.warning("Inicia sesión y elige una empresa para guardar leads.")
@@ -216,19 +234,22 @@ def search_tab(meta: dict[str, Any]) -> None:
             except ApiError as exc:
                 show_error(exc)
 
+    col_detail, col_map = st.columns(2, gap="medium")
     points = map_points(prospects)
     if not points.empty:
-        st.map(points, latitude="lat", longitude="lon", size=20)
+        with col_map:
+            st.subheader("Mapa")
+            st.map(points, latitude="lat", longitude="lon", size=25, color="#d8ccb8cc", height=460)
 
-    with st.expander("Detalle y mensaje de contacto"):
+    with col_detail:
+        st.subheader("Detalle del negocio")
         names = {p["external_id"]: p["name"] for p in prospects}
         chosen = st.selectbox("Negocio", list(names), format_func=names.get, key="detail_choice")
         prospect = next(p for p in prospects if p["external_id"] == chosen)
         st.write(prospect["opportunity_summary"])
         if prospect.get("score_reasons"):
             st.markdown(f"**¿Por qué {prospect['potential_score']} de potencial?**")
-            for reason in prospect["score_reasons"]:
-                st.write(f"• {reason}")
+            st.markdown("\n".join(f"- {reason}" for reason in prospect["score_reasons"]))
         if prospect.get("chain_reason"):
             st.warning(prospect["chain_reason"])
         if prospect.get("missing_data"):
@@ -266,7 +287,7 @@ def outreach_form(meta: dict[str, Any], prospect: dict[str, Any]) -> None:
 # -- leads tab ----------------------------------------------------------------------
 def leads_tab(meta: dict[str, Any]) -> None:
     if not can_use_leads(meta):
-        st.info("Inicia sesión y elige una empresa en la barra lateral para ver tus leads.")
+        st.info("Inicia sesión y elige una empresa en la barra lateral para ver tus leads.", icon=":material/lock:")
         return
 
     statuses = {s["value"]: s["label"] for s in meta["lead_statuses"]}
@@ -282,7 +303,7 @@ def leads_tab(meta: dict[str, Any]) -> None:
 
     leads: list[dict[str, Any]] = data["leads"]
     if not leads:
-        st.info("No hay leads con esos filtros. Guarda algunos desde «Buscar».")
+        st.caption("No hay leads con esos filtros. Guarda algunos desde «Buscar».")
         return
 
     counts = pd.Series([lead["lead_status"] for lead in leads]).value_counts()
@@ -300,7 +321,7 @@ def leads_tab(meta: dict[str, Any]) -> None:
             "Estado": st.column_config.SelectboxColumn(options=list(statuses.values()), required=True),
             "Notas": st.column_config.TextColumn(max_chars=2000),
             "Potencial": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d"),
-            "Web": st.column_config.LinkColumn(),
+            "Web": WEB_COLUMN,
             "external_id": None,
         },
         key="leads_editor",
@@ -319,7 +340,6 @@ def leads_tab(meta: dict[str, Any]) -> None:
             st.success("Cambios guardados.")
             st.rerun()
 
-    st.divider()
     lead_detail(meta, leads)
 
 
@@ -335,21 +355,23 @@ def lead_detail(meta: dict[str, Any], leads: list[dict[str, Any]]) -> None:
     api = client()
 
     col_contacts, col_audit, col_brief = st.columns(3)
-    if col_contacts.button("🔍 Buscar contactos", width="stretch", help="Google Maps (si hay clave) y su web"):
+    if col_contacts.button("Buscar contactos", icon=":material/contact_phone:", width="stretch", help="Google Maps (si hay clave) y su web"):
         with st.spinner("Buscando datos públicos del negocio…"):
             try:
                 lead = api.enrich_lead(chosen)
             except ApiError as exc:
                 show_error(exc)
     website = lead.get("website") or (lead.get("enrichment") or {}).get("website")
-    if col_audit.button("🌐 Auditar web", width="stretch", disabled=not website):
+    if col_audit.button("Auditar web", icon=":material/fact_check:", width="stretch", disabled=not website):
         with st.spinner("Revisando el sitio…"):
             try:
                 lead = api.audit_lead(chosen)
             except ApiError as exc:
                 show_error(exc)
     brief_help = "Con IA" if meta["llm_enabled"] else "Sin IA se usa una plantilla"
-    if col_brief.button("🧠 Analizar y crear mensaje", width="stretch", type="primary", help=brief_help):
+    if col_brief.button(
+        "Analizar y crear mensaje", icon=":material/edit_note:", width="stretch", type="primary", help=brief_help,
+    ):
         with st.spinner("Analizando el negocio y redactando el mensaje…"):
             try:
                 lead = api.sales_brief(chosen, ss.sender_name.strip(), ss.sender_business.strip())
@@ -358,7 +380,7 @@ def lead_detail(meta: dict[str, Any], leads: list[dict[str, Any]]) -> None:
 
     enrichment = lead.get("enrichment")
     if enrichment:
-        with st.expander("📇 Contactos públicos", expanded=True):
+        with st.expander("Contactos públicos", icon=":material/contact_phone:", expanded=True):
             st.table(pd.DataFrame(contact_rows(enrichment), columns=["Dato", "Valor"]))
             for note in enrichment.get("notes") or []:
                 st.caption(note)
@@ -369,7 +391,7 @@ def lead_detail(meta: dict[str, Any], leads: list[dict[str, Any]]) -> None:
         st.caption("Pulsa «Buscar contactos» para traer teléfono, WhatsApp, correo y redes públicas.")
 
     if lead.get("last_audit"):
-        with st.expander("🌐 Última auditoría web"):
+        with st.expander("Última auditoría web", icon=":material/fact_check:"):
             show_audit(lead["last_audit"])
 
     brief = lead.get("sales_brief")
@@ -379,10 +401,9 @@ def lead_detail(meta: dict[str, Any], leads: list[dict[str, Any]]) -> None:
     origin = "IA" if brief["generated_by"] == "ia" else "plantilla"
     st.markdown(f"#### De qué trata el negocio  \n{brief['business_summary']}")
     col1, col2 = st.columns(2)
-    col1.metric("Situación digital", brief["situation_label"])
+    col1.markdown(f"**Situación digital:** {brief['situation_label']}")
     col2.markdown(f"**Qué ofrecerle:** {brief['recommended_offer']}")
-    for point in brief.get("talking_points") or []:
-        st.write(f"• {point}")
+    st.markdown("\n".join(f"- {point}" for point in brief.get("talking_points") or []))
     whatsapp_text = st.text_area("Mensaje de WhatsApp (edítalo antes de enviar)", value=brief["whatsapp_message"],
                                  height=150, key=f"wa_{chosen}_{brief['created_at']}")
     numbers = (enrichment or {}).get("whatsapp_numbers") or []
@@ -414,8 +435,7 @@ def show_audit(audit: dict[str, Any] | None) -> None:
     if not audit:
         return
     st.table(pd.DataFrame(audit_rows(audit), columns=["Revisión", "Resultado"]))
-    for finding in audit.get("findings", []):
-        st.write(f"• {finding}")
+    st.markdown("\n".join(f"- {finding}" for finding in audit.get("findings", [])))
     if audit.get("recommended_services"):
         st.write("**Servicios a ofrecer:** " + ", ".join(audit["recommended_services"]))
     st.caption(f"{AUDIT_LABELS['checked_at']}: {audit.get('checked_at', '')}")
@@ -426,7 +446,11 @@ def main() -> None:
     meta = sidebar()
     if meta is None:
         st.stop()
-    search, leads, audit = st.tabs(["🔎 Buscar", "📋 Mis leads", "🌐 Auditar web"])
+    # The accent is dark enough for white button text, so as tab text it would look disabled.
+    st.html("<style>[role=tab][aria-selected=true], [role=tab][aria-selected=true] * {color: #e9dfcd}</style>")
+    search, leads, audit = st.tabs([
+        ":material/search: Buscar", ":material/bookmarks: Mis leads", ":material/fact_check: Auditar web",
+    ])
     with search:
         search_tab(meta)
     with leads:

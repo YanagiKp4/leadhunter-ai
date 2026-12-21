@@ -1,4 +1,4 @@
-from ui_helpers import audit_rows, lead_changes, leads_frame, map_points, prospects_frame
+from ui_helpers import audit_rows, category_label, lead_changes, leads_frame, map_points, prospects_frame
 
 LABELS = {"new": "Nuevo", "contacted": "Contactado", "won": "Ganado"}
 
@@ -79,3 +79,9 @@ def test_prospects_frame_marks_chains():
     chain = {**prospect(1, 20), "is_chain": True}
     frame = prospects_frame([chain, prospect(2, 80)])
     assert list(frame["Tipo"]) == ["Independiente", "Cadena / empresa grande"]
+
+
+def test_category_is_shown_in_spanish_or_at_least_readable():
+    assert category_label("car_repair") == "Taller mecánico"
+    assert category_label("candle_store") == "Candle store"
+    assert category_label(None) == ""

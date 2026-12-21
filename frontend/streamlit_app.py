@@ -6,6 +6,7 @@ Ejecuta el backend primero y luego:  streamlit run streamlit_app.py
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -239,7 +240,7 @@ def search_tab(meta: dict[str, Any]) -> None:
     if not points.empty:
         with col_map:
             st.subheader("Mapa")
-            st.map(points, latitude="lat", longitude="lon", size=25, color="#d8ccb8cc", height=460)
+            st.map(points, latitude="lat", longitude="lon", size=25, color="#c99a2ecc", height=460)
 
     with col_detail:
         st.subheader("Detalle del negocio")
@@ -443,11 +444,10 @@ def show_audit(audit: dict[str, Any] | None) -> None:
 
 # -- main ---------------------------------------------------------------------------
 def main() -> None:
+    st.html(Path(__file__).with_name("style.css"))
     meta = sidebar()
     if meta is None:
         st.stop()
-    # The accent is dark enough for white button text, so as tab text it would look disabled.
-    st.html("<style>[role=tab][aria-selected=true], [role=tab][aria-selected=true] * {color: #e9dfcd}</style>")
     search, leads, audit = st.tabs([
         ":material/search: Buscar", ":material/bookmarks: Mis leads", ":material/fact_check: Auditar web",
     ])

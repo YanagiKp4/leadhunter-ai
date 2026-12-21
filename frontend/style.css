@@ -1,0 +1,18 @@
+/* Warm amber look; the colours and fonts are in .streamlit/config.toml. */
+[data-testid="stApp"] { background: radial-gradient(1100px 520px at 78% -8%, #6b4f1455, transparent 70%), #1b1814; }
+[data-testid="stHeader"] { background: transparent; }
+[data-testid="stForm"] { background: #26221bcc; border-color: #c99a2e40; box-shadow: 0 18px 50px #0006; }
+
+/* The heading font is very wide, so it runs smaller than the theme's sizes. */
+[data-testid="stMain"] h3 { font-size: 1.05rem; }
+[data-testid="stMain"] h4 { font-size: .9rem; }
+[data-testid="stSidebar"] h2 { font-size: 1.05rem; color: #e0bd70; }
+[data-testid="stSidebar"] h3 { font-size: .85rem; line-height: 1.4; }
+
+/* The accent is light, so the text on it is dark. */
+[data-testid^="stBaseButton-primary"]:not(:disabled) { background: linear-gradient(100deg, #e2bb58, #b98820); border: 0; box-shadow: 0 0 26px #c99a2e44; }
+[data-testid^="stBaseButton-primary"]:not(:disabled):hover { background: linear-gradient(100deg, #eccb74, #c99a2e); }
+[data-testid^="stBaseButton-primary"]:not(:disabled), [data-testid^="stBaseButton-primary"]:not(:disabled) * { color: #1b1814; }
+
+/* Without this the canvas leaves black corners outside the rounded border. */
+[data-testid="stDataFrame"], [data-testid="stDataFrameResizable"] { border-radius: 16px; overflow: hidden; background: #1b1814; }

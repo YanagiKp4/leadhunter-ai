@@ -1,29 +1,31 @@
-# Graphite and stone: one dark, neutral look for the whole panel (no light mode).
 [client]
 toolbarMode = "minimal"
 
 [theme]
 base = "dark"
-primaryColor = "#7d7568"
-backgroundColor = "#1c1c1e"
-secondaryBackgroundColor = "#262628"
-textColor = "#e6e3dd"
-linkColor = "#c9bfae"
-borderColor = "#3a3a3c"
-font = "'Instrument Sans':https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap"
+primaryColor = "#c99a2e"
+backgroundColor = "#1b1814"
+secondaryBackgroundColor = "#26221b"
+textColor = "#f0e9dc"
+linkColor = "#e0bd70"
+borderColor = "#40382a"
+font = "Outfit:https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap"
+headingFont = "Michroma:https://fonts.googleapis.com/css2?family=Michroma&display=swap"
 headingFontSizes = ["1.9rem", "1.5rem", "1.2rem", "1.05rem", "1rem", "0.9rem"]
-headingFontWeights = [600, 600, 600, 600, 500, 500]
-metricValueFontSize = "1.6rem"
-baseRadius = "6px"
+headingFontWeights = [400, 400, 400, 400, 400, 400]
+metricValueFontSize = "1.7rem"
+baseRadius = "16px"
+buttonRadius = "999px"
 paddingTop = "1rem"
-dataframeBorderColor = "#333335"
-dataframeHeaderBackgroundColor = "#262628"
-redColor = "#c4746b"
-greenColor = "#87a083"
-yellowColor = "#c2a468"
-blueColor = "#8296a8"
+dataframeBorderColor = "#322c22"
+dataframeHeaderBackgroundColor = "#26221b"
+dataframeHeaderTextColor = "#b8a98a"
+redColor = "#d07a5f"
+greenColor = "#8fa87a"
+yellowColor = "#c99a2e"
+blueColor = "#7f9aa8"
 
 [theme.sidebar]
-backgroundColor = "#161617"
-secondaryBackgroundColor = "#222224"
-borderColor = "#333335"
+backgroundColor = "#14120e"
+secondaryBackgroundColor = "#26221b"
+borderColor = "#40382a"

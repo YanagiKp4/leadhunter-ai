@@ -9,6 +9,8 @@ PROFILE_HOSTS = {
     "youtube.com": "youtube", "linktr.ee": "linktree", "wa.me": "whatsapp", "whatsapp.com": "whatsapp",
     "twitter.com": "x", "x.com": "x", "drive.google.com": "google", "maps.google.com": "google",
     "business.google.com": "google", "plus.google.com": "google", "goo.gl": "google",
+    "g.page": "google", "g.co": "google", "wa.link": "whatsapp", "walink.co": "whatsapp", "w.app": "whatsapp",
+    "beacons.ai": "linktree", "atom.bio": "linktree",
 }
 GOOGLE_LISTING = re.compile(r"(www\.)?google\.[a-z.]+/(search|maps)")
 
@@ -38,6 +40,6 @@ def whatsapp_number(raw: str) -> str | None:
         digits = digits[4:]
     elif digits.startswith("51") and len(digits) == 11:
         digits = digits[2:]
-    if len(digits) == 9 and digits.startswith("9"):
+    if len(digits) == 9 and digits.startswith("9") and digits != "999999999":  # filler, not a number
         return "51" + digits
     return None

@@ -61,7 +61,7 @@ publica con licencias abiertas (CDLA Permissive 2.0 y Apache 2.0): https://docs.
 
 ## Configuración
 Copia `.env.example` a `.env`. Configura `NOMINATIM_USER_AGENT` con un contacto real.
-Supabase (leads) e IA son opcionales; Telegram queda preparado.
+Supabase (leads), IA y Telegram (selección diaria) son opcionales.
 
 ## Guardar leads (mini CRM)
 Puedes guardar los prospectos de una búsqueda y llevar su estado de venta:
@@ -77,7 +77,8 @@ Puedes guardar los prospectos de una búsqueda y llevar su estado de venta:
 **Con Supabase (plan gratis):**
 1. Crea un proyecto en https://supabase.com y en el SQL Editor ejecuta, en orden,
    `backend/migrations/0001_initial_schema.sql`, `0002_tenant_security_hardening.sql`, `0003_lead_pipeline.sql`,
-   `0004_supabase_auth_access.sql` y `0005_interesados.sql` (personas que piden un servicio en la web de la agencia).
+   `0004_supabase_auth_access.sql`, `0005_interesados.sql` (personas que piden un servicio en la web de la agencia)
+   y `0006_negocios_enviados.sql` (para no repetir negocios en la selección diaria).
 2. En `.env` pon `SUPABASE_URL`, `SUPABASE_ANON_KEY` (clave publishable/anon) y, solo en el backend,
    `SUPABASE_SERVICE_ROLE_KEY` (secret). `GET /health/db` confirma que el esquema quedó en `ready`.
 3. Crea tu usuario en Supabase (Authentication → Users), luego:
@@ -154,6 +155,23 @@ Con IA activa:
   prospecto. Siempre queda en `approval_status: "pending"`; nunca se envía solo.
 
 Solo se envían a la IA datos públicos del negocio que vienen de Overture Maps, OpenStreetMap o su propia web.
+
+## Negocios del día por Telegram
+
+`.github/workflows/daily.yml` corre a las 8:07 a. m. de Lima (y a mano en Actions → «Negocios del día» → Run workflow).
+Elige un distrito por día y hasta 10 negocios independientes que no se hayan enviado antes ni estén en «Mis leads»,
+turnando cuatro situaciones: sin web (por verificar), solo redes, web caída y web con problemas. Si hay menos de 10
+buenos, envía menos y lo dice. Los precios y las demos salen de `/catalogo.json` de la web de la agencia.
+Nunca escribe a un negocio: tú recibes el borrador y decides.
+
+- **Prueba en seco** (no envía ni guarda nada, y no descuenta los ya enviados), desde `backend/`:
+  `python -m app.daily --dry-run vista.html`. Con `--district "Comas"` eliges el distrito.
+- **Secrets** (Settings → Secrets and variables → Actions): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+  `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DAILY_TENANT_ID` y `NOMINATIM_USER_AGENT`.
+  Para cambiar los distritos crea la *variable* `DAILY_DISTRICTS`.
+- Si la tarea falla, llega un aviso por Telegram. Los registros solo muestran cuántos negocios se enviaron.
+- GitHub puede retrasar la hora y, en repositorios públicos, apaga las tareas programadas tras 60 días sin
+  actividad en el repositorio; se vuelven a encender en la pestaña Actions.
 
 ## Uso responsable de OpenStreetMap
 Si Overpass principal falla (502, 503, 504, 429, timeout o conexión), la búsqueda reintenta en los espejos de

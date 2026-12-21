@@ -1,0 +1,246 @@
+import asyncio
+import json
+import re
+from datetime import date, timedelta
+from html import unescape
+from types import SimpleNamespace
+from typing import ClassVar
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+from pydantic import SecretStr
+
+from app import daily
+from app.integrations.supabase_rest import SupabaseRest
+from app.schemas.prospect import Prospect, SearchResponse
+from app.services.web_audit import WebAuditor
+
+CATALOG = {
+    "paquetes": [
+        {"nombre": "Landing page", "precio": "S/350 – 450"},
+        {"nombre": "Catálogo + WhatsApp", "precio": "S/500 – 800"},
+        {"nombre": "Web empresarial", "precio": "S/600 – 850"},
+    ],
+    "portafolio": [
+        {"nombre": "Bruma Café", "url": "https://bruma.test"},
+        {"nombre": "Lirio Salón", "url": "https://lirio.test"},
+        {"nombre": "Trama", "url": "https://trama.test"},
+    ],
+}
+GOOD = (
+    '<title>Ok</title><meta name="viewport" content="x"><meta name="description" content="x">'
+    '<a href="https://wa.me/51900000000">WhatsApp</a>'
+)
+
+
+def prospect(number: int, **changes) -> Prospect:
+    return Prospect(**{
+        "external_id": f"overture:{number}", "name": f"Negocio {number}", "category": "restaurant",
+        "district": "Comas", "address": "Av. Uno 1", "phone": f"+51 900 000 {number:03}",
+        "potential_score": 80, "data_confidence_score": 80, "opportunity_summary": "x", **changes,
+    })
+
+
+def auditor() -> WebAuditor:
+    def handler(request):
+        host = request.url.host
+        if host == "caida.pe":
+            raise httpx.ConnectError("down")
+        if host == "corto.pe":
+            return httpx.Response(302, headers={"location": "https://api.whatsapp.com/send?phone=51900000000"})
+        if host == "bloquea.pe":
+            return httpx.Response(403)
+        return httpx.Response(200, html=GOOD if host == "buena.pe" else "<html></html>")
+
+    async def resolver(host):
+        if host == "vencida.pe":
+            raise OSError("no such host")
+        return ["93.184.216.34"]
+
+    return WebAuditor(transport=httpx.MockTransport(handler), resolver=resolver)
+
+
+def pick_one(**changes) -> daily.Pick:
+    return asyncio.run(daily.choose([prospect(1, **changes)], auditor()))[0]
+
+
+def test_districts_take_turns_and_a_wrong_name_is_reported():
+    names = "Comas, Los Olivos,Independencia,San Martín de Porres"
+    start = date(2026, 12, 21)
+    week = [daily.district_for(start + timedelta(days=day), names) for day in range(5)]
+    assert len(set(week[:4])) == 4 and week[4] == week[0]
+    for wrong in ("Comas,Narnia", " , "):
+        with pytest.raises(daily.DailyError):
+            daily.district_for(start, wrong)
+
+
+def test_nothing_is_repeated_by_id_phone_or_name():
+    items = [
+        prospect(1),                                    # already sent
+        prospect(2, phone="51900000099"),               # same phone as one already sent
+        prospect(3), prospect(4, phone="900 000 003"),  # same phone as the previous one
+        prospect(5, name="NEGOCIO 3"),                  # same name
+        prospect(6, is_chain=True), prospect(7, phone=None),  # a chain; nobody to talk to
+        prospect(8),
+    ]
+    fresh = daily.fresh_prospects(items, {"overture:1"}, {"+51 900 000 099"})
+    assert [item.external_id for item in fresh] == ["overture:3", "overture:8"]
+
+
+def test_the_four_situations_take_turns_and_good_sites_are_left_out():
+    items = [prospect(number) for number in range(1, 20)] + [
+        prospect(30, website="https://facebook.com/x"), prospect(31, website="https://caida.pe"),
+        prospect(32, website="https://mala.pe"), prospect(33, website="https://buena.pe"),
+        prospect(34, website="https://bloquea.pe"), prospect(35, website="https://vencida.pe"),
+        prospect(36, website="https://corto.pe"),
+    ]
+    picks = asyncio.run(daily.choose(items, auditor()))
+    situations = {pick.lead.external_id: pick.brief.situation for pick in picks}
+    assert [pick.brief.situation for pick in picks[:4]] == list(daily.SITUATIONS)
+    assert len(picks) == daily.DAILY_COUNT
+    assert situations["overture:35"] == "website_down" and situations["overture:36"] == "only_social"
+    assert not {"overture:33", "overture:34"} & set(situations)
+
+
+def test_message_has_everything_the_owner_asked_for():
+    message = daily.build_message(pick_one(name="Pollos <Don & Pepe>"), CATALOG, 1, 10)
+    text = unescape(message)
+    for expected in (
+        "Pollos &lt;Don &amp; Pepe&gt;", "Restaurante o café en Comas", "Av. Uno 1", "+51 900 000 001",
+        "por verificar", "S/350 – 450", "Bruma Café https://bruma.test", "<blockquote>",
+    ):
+        assert expected in message
+    assert "https://www.google.com/maps/search/?api=1&query=Pollos" in text
+    link = urlsplit(unescape(re.search(r'href="(https://wa\.me/[^"]+)"', message).group(1)))
+    assert link.path == "/51900000001"
+    draft = parse_qs(link.query)["text"][0]
+    assert draft == unescape(message.split("<blockquote>")[1].split("</blockquote>")[0])
+    assert "Pollos <Don & Pepe>" in draft and "S/" not in draft
+    assert len(text) < 4096
+    assert not re.search(r"\bbots?\b", text, re.IGNORECASE)
+
+
+@pytest.mark.parametrize("category, demo, price", [
+    ("beauty", "Lirio Salón", "S/350 – 450"), ("clothes", "Trama", "S/500 – 800"),
+    ("lawyer", daily.settings.agency_url, "S/600 – 850"),
+])
+def test_demo_and_price_follow_the_business_type(category, demo, price):
+    message = daily.build_message(pick_one(category=category), CATALOG, 1, 1)
+    assert demo in message and price in message
+
+
+def test_a_landline_has_no_whatsapp_link_and_a_missing_price_stops_the_run():
+    pick = pick_one(phone="01 523 4567")
+    assert "wa.me" not in daily.build_message(pick, CATALOG, 1, 1)
+    with pytest.raises(daily.DailyError):
+        daily.build_message(pick, {"paquetes": []}, 1, 1)
+
+
+def test_fewer_than_ten_is_said():
+    assert "solo encontré 3" in daily.build_header("Comas", 3)
+    assert "solo" not in daily.build_header("Comas", 10)
+
+
+class FakeSupabase(SupabaseRest):
+    calls: ClassVar[list] = []
+    stored: ClassVar[list] = []
+
+    async def rest(self, method, table, **kwargs):
+        self.calls.append((method, table))
+        if method == "POST":
+            self.stored.append(kwargs["json"])
+            return None
+        if table == "prospects":
+            return [{"external_id": "overture:2", "phone": None}]
+        # More than one page of old rows: the last page must be read too.
+        rows = [{"external_id": f"old:{n:04}", "telefono": None} for n in range(1000)]
+        rows.append({"external_id": "overture:1", "telefono": None})
+        offset = int(kwargs["params"]["offset"])
+        return rows[offset:offset + 1000]
+
+
+@pytest.fixture
+def world(monkeypatch):
+    """The whole run with a fake map, database and Telegram; returns the texts that were sent."""
+    state = SimpleNamespace(sent=[], fail_after=None)
+    FakeSupabase.calls, FakeSupabase.stored = [], []
+
+    async def search(*args, **kwargs):
+        items = [prospect(number) for number in range(1, 6)]
+        return SearchResponse(district="Comas", category="all", total_found=5, prospects=items)
+
+    async def catalog():
+        return CATALOG
+
+    async def telegram(client, text):
+        if state.fail_after is not None and len(state.sent) >= state.fail_after:
+            raise daily.DailyError("Telegram respondió HTTP 500")
+        state.sent.append(text)
+
+    async def no_wait(seconds):
+        return None
+
+    monkeypatch.setattr(daily, "run_prospect_pipeline", search)
+    monkeypatch.setattr(daily, "fetch_catalog", catalog)
+    monkeypatch.setattr(daily, "send_telegram", telegram)
+    monkeypatch.setattr(daily, "SupabaseRest", FakeSupabase)
+    monkeypatch.setattr(daily, "get_discovery_provider", lambda: None)
+    monkeypatch.setattr(daily, "get_web_auditor", auditor)
+    monkeypatch.setattr(daily.asyncio, "sleep", no_wait)
+    for name, value in {
+        "supabase_url": "https://db.test", "supabase_service_role_key": SecretStr("s"),
+        "telegram_bot_token": SecretStr("t"), "telegram_chat_id": "1", "daily_tenant_id": "tenant",
+    }.items():
+        monkeypatch.setattr(daily.settings, name, value)
+    return state
+
+
+def test_a_run_skips_what_was_sent_and_remembers_the_rest(world):
+    assert asyncio.run(daily.run()) == 3
+    assert len(world.sent) == 4 and "solo encontré 3" in world.sent[0]
+    assert [row["external_id"] for row in FakeSupabase.stored] == ["overture:3", "overture:4", "overture:5"]
+
+
+def test_if_telegram_fails_only_what_was_sent_is_remembered(world):
+    world.fail_after = 2  # the header and one business
+    with pytest.raises(daily.DailyError):
+        asyncio.run(daily.run())
+    assert [row["external_id"] for row in FakeSupabase.stored] == ["overture:3"]
+
+
+def test_dry_run_sends_and_stores_nothing(world, tmp_path):
+    assert asyncio.run(daily.run(preview=tmp_path / "p.html")) == 5
+    assert world.sent == [] and FakeSupabase.calls == []
+    assert "Negocio 1" in (tmp_path / "p.html").read_text(encoding="utf-8")
+
+
+def test_logs_never_show_details(monkeypatch, capsys):
+    async def broken(**kwargs):
+        raise ValueError("+51 900 000 001 bot123:secret")
+
+    monkeypatch.setattr(daily, "run", broken)
+    monkeypatch.setattr("sys.argv", ["daily"])
+    assert daily.main() == 1
+    assert capsys.readouterr().out == "ERROR: ValueError\n"
+
+
+def test_telegram_waits_when_asked_and_hides_the_token(monkeypatch):
+    monkeypatch.setattr(daily.settings, "telegram_bot_token", SecretStr("123:secret"))
+    monkeypatch.setattr(daily.settings, "telegram_chat_id", "7")
+    answers = [httpx.Response(429, json={"parameters": {"retry_after": 0}}), httpx.Response(200, json={"ok": True})]
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return answers.pop(0)
+
+    async def send(transport):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+            await daily.send_telegram(client, "hola")
+
+    asyncio.run(send(handler))
+    assert len(bodies) == 2 and bodies[0]["chat_id"] == "7" and bodies[0]["parse_mode"] == "HTML"
+    with pytest.raises(daily.DailyError) as error:
+        asyncio.run(send(lambda request: httpx.Response(401)))
+    assert "secret" not in str(error.value)

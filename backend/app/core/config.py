@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     google_places_usage_path: str = ".cache/google_places_usage.json"
     telegram_bot_token: SecretStr | None = None
     telegram_chat_id: str | None = None
+    # Daily selection sent to the owner's Telegram (app/daily.py): one district per day, in this order.
+    daily_districts: str = "Comas,Los Olivos,Independencia,San Martín de Porres"
+    daily_tenant_id: str | None = None
+    daily_sender_name: str = "Jack"
+    agency_url: str = "https://bjk-digital.jeancueto-04.workers.dev"
     model_config = SettingsConfigDict(
         env_file=ENV_FILES,
         env_file_encoding="utf-8",

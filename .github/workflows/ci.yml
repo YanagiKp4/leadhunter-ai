@@ -67,6 +67,9 @@ jobs:
           run backend/migrations/0005_interesados.sql
           run backend/tests/postgres/10_migration_assertions.sql
           psql -v ON_ERROR_STOP=1 -q -o /dev/null -f backend/tests/postgres/50_interesados.sql
+          run backend/migrations/0006_negocios_enviados.sql
+          run backend/tests/postgres/10_migration_assertions.sql
+          psql -v ON_ERROR_STOP=1 -q -o /dev/null -f backend/tests/postgres/60_negocios_enviados.sql
 
   frontend:
     name: Streamlit UI (ruff + pytest)

@@ -1,0 +1,52 @@
+name: Negocios del día
+
+# Sends the owner up to 10 businesses by Telegram. It never contacts a business.
+# This repository is public, and so are these logs: app/daily.py prints only how many were sent.
+on:
+  schedule:
+    - cron: "7 8 * * *"
+      timezone: "America/Lima"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two runs at once could send the same business twice.
+concurrency:
+  group: negocios-del-dia
+
+jobs:
+  send:
+    name: Elegir y enviar por Telegram
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -q -e .
+        working-directory: backend
+      - run: python -m app.daily
+        working-directory: backend
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DAILY_TENANT_ID: ${{ secrets.DAILY_TENANT_ID }}
+          NOMINATIM_USER_AGENT: ${{ secrets.NOMINATIM_USER_AGENT }}
+          # Optional, in Settings > Variables: "Comas,Los Olivos,..."
+          DAILY_DISTRICTS: ${{ vars.DAILY_DISTRICTS }}
+      - name: Avisar por Telegram si algo falló
+        if: failure() || cancelled()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -sS --fail -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=La búsqueda de negocios de hoy falló. Detalle: ${RUN_URL}"

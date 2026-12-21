@@ -34,9 +34,27 @@ CATEGORY_OFFERS: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "salón de belleza o barbería",
      "One page con servicios, precios, galería y citas por WhatsApp"),
     (("dentist", "doctor", "clinic", "hospital", "health", "pharmacy", "optician", "veterinary",
+      "health_care", "outpatient_care_facility", "medical_service", "specialized_health_care",
+      "diagnostics_imaging_or_lab_service", "physical_medicine_and_rehabilitation",
+      "reproductive_perinatal_and_womens_care",
       "dentista", "clínica", "farmacia", "veterinaria", "consultorio"),
      "negocio de salud",
      "Web empresarial con especialidades y citas por WhatsApp"),
+    (("car_repair", "vehicle_service"),
+     "taller mecánico",
+     "One page con servicios, ubicación y citas por WhatsApp"),
+    (("gym", "sport_or_fitness_facility", "gimnasio"),
+     "gimnasio o centro deportivo",
+     "One page con horarios, planes y botón de WhatsApp"),
+    (("laundry_service", "lavandería", "lavanderia"),
+     "lavandería",
+     "One page con servicios, horarios y recojo por WhatsApp"),
+    (("event_or_party_service",),
+     "servicio de eventos",
+     "One page con galería, paquetes y consultas por WhatsApp"),
+    (("home_service", "technical_service", "building_or_construction_service"),
+     "servicio técnico o de construcción",
+     "One page con trabajos realizados y pedidos de presupuesto por WhatsApp"),
     (("hotel", "hostel", "guest_house", "motel", "hospedaje", "hostal"),
      "hospedaje",
      "Web empresarial con galería de habitaciones y consultas por WhatsApp"),
@@ -55,7 +73,7 @@ DEFAULT_BUSINESS = ("negocio local", "One page con sus servicios y botón de Wha
 SITUATION_OFFERS = {
     "only_social": "One page propia conectada a sus redes y WhatsApp, para no depender solo de Facebook/Instagram",
     "website_down": "One page nueva, rápida y adaptada a celular, para reemplazar la web que no carga",
-    "website_weak": "Web empresarial renovada: adaptada a celular, segura (HTTPS), rápida y con botón de WhatsApp",
+    "website_weak": "Web empresarial renovada, adaptada a celular, segura (HTTPS), rápida y con botón de WhatsApp",
     "website_ok": "Ficha de Google Maps completa o una automatización simple (por ejemplo, avisos de pedidos)",
     "not_audited": "Revisión gratuita de su web para ver si conviene renovarla",
 }
@@ -104,6 +122,8 @@ def detect_situation(lead: Lead, enrichment: LeadEnrichment | None) -> str:
         return "not_audited"
     if not audit.reachable:
         return "website_down"
+    if is_social_profile(audit.final_url):  # a short link that ends in WhatsApp or a social profile
+        return "only_social"
     weak = (
         audit.mobile_friendly is False
         or audit.https is False
@@ -174,12 +194,12 @@ def template_brief(
     if place and place.rating is not None:
         summary += f" En Google Maps tiene {place.rating} estrellas con {place.user_rating_count or 0} reseñas."
     hooks = {
-        "no_website": "vi que todavía no tienen página web y muchos clientes los buscan primero en Google",
-        "only_social": "vi que atienden por redes sociales, pero no tienen una página propia",
-        "website_down": "intenté entrar a su página web y no está cargando",
-        "website_weak": "revisé su página web y encontré algunos detalles que les pueden estar quitando clientes",
-        "website_ok": "revisé su página web y tengo un par de ideas para que les escriban más clientes",
-        "not_audited": "estuve viendo su presencia en internet",
+        "no_website": "No encontré una página web suya",
+        "only_social": "Vi sus redes sociales, pero no encontré una página propia",
+        "website_down": "Intenté entrar a su página web y no está cargando",
+        "website_weak": "Revisé su página web y encontré algunos detalles que les pueden estar quitando clientes",
+        "website_ok": "Revisé su página web y tengo un par de ideas para que les escriban más clientes",
+        "not_audited": "Estuve viendo su presencia en internet",
     }
     hook = hooks[situation]
     points = [f"Situación: {SITUATION_LABELS[situation].lower()}."]
@@ -188,12 +208,12 @@ def template_brief(
     if place and place.rating is not None and (place.user_rating_count or 0) >= 10:
         points.append("Ya tiene clientes que lo recomiendan en Google: la web puede convertir esas visitas.")
     whatsapp = (
-        f"Hola, buen día. Soy {signature}. Encontré {lead.name} en {lead.district} y {hook}. "
-        f"Ayudo a negocios como el suyo con: {offer.lower()}. "
+        f"Hola, buen día. Soy {signature}. Encontré {lead.name} en {lead.district}. {hook}. "
+        f"Puedo ayudarle con esto: {offer[0].lower() + offer[1:]}. "
         "¿Le puedo enviar un boceto gratis, sin compromiso? Si no le interesa, no hay problema."
     )
     email_body = (
-        f"Hola, equipo de {lead.name}:\n\nSoy {signature}. {hook[0].upper() + hook[1:]}.\n\n"
+        f"Hola, equipo de {lead.name}:\n\nSoy {signature}. {hook}.\n\n"
         f"Les propongo: {offer}. Puedo prepararles un boceto o una revisión gratuita para que vean "
         "cómo quedaría, sin compromiso.\n\n¿Les parece si se lo envío esta semana? Si no es el "
         f"momento, me lo dicen y no vuelvo a escribir.\n\nSaludos,\n{signature}"
@@ -208,7 +228,7 @@ def template_brief(
         email_subject=f"Idea para {lead.name}",
         email_body=email_body,
         call_opener=(
-            f"Buenos días, ¿hablo con {lead.name}? Soy {signature}. Le llamo porque {hook}. "
+            f"Buenos días, ¿hablo con {lead.name}? Soy {signature}. {hook}. "
             "¿Tiene dos minutos para contarle una idea?"
         ),
         generated_by="plantilla",

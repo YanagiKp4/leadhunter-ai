@@ -57,6 +57,10 @@ class UnsafeUrlError(ValueError):
     """The URL is not a public http(s) address on a standard port."""
 
 
+class HostNotFoundError(UnsafeUrlError):
+    """The domain does not exist (or expired): nothing unsafe, the site is just down."""
+
+
 async def _resolve(host: str) -> list[str]:
     infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
     return [info[4][0] for info in infos]
@@ -88,7 +92,7 @@ async def ensure_public_url(url: str, resolver: Resolver = _resolve) -> None:
         try:
             addresses = [ipaddress.ip_address(item) for item in await resolver(parts.hostname)]
         except (OSError, ValueError) as exc:
-            raise UnsafeUrlError("host does not resolve") from exc
+            raise HostNotFoundError("host does not resolve") from exc
     if not addresses or not all(address.is_global for address in addresses):
         raise UnsafeUrlError("host is not a public address")
 
@@ -169,7 +173,10 @@ class WebAuditor:
         start = time.monotonic()
         async with self._client(self._timeout) as client:
             for _ in range(MAX_REDIRECTS + 1):
-                await ensure_public_url(current, self._resolver)
+                try:
+                    await ensure_public_url(current, self._resolver)
+                except HostNotFoundError as exc:
+                    raise httpx.ConnectError("host does not resolve") from exc
                 async with client.stream("GET", current) as response:
                     if response.is_redirect and response.headers.get("location"):
                         current = urljoin(current, response.headers["location"])
@@ -213,7 +220,6 @@ class WebAuditor:
 
     async def audit(self, website: str) -> WebAuditResult:
         url = normalize_url(website)
-        await ensure_public_url(url, self._resolver)
         result = WebAuditResult(website=website, checked_at=datetime.now(UTC), auditor_version=AUDITOR_VERSION)
         try:
             response, final_url, html, elapsed_ms = await self._fetch(url)

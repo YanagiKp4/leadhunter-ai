@@ -74,11 +74,11 @@ def test_osm_translates_timeout_without_network(monkeypatch):
     monkeypatch.setattr("app.integrations.osm.httpx.AsyncClient", TimeoutClient)
 
     with pytest.raises(DiscoveryTimeoutError):
-        asyncio.run(OSMDiscoveryProvider().geocode_district("Los Olivos"))
+        asyncio.run(OSMDiscoveryProvider(geocode_cache_path=None).geocode_district("Los Olivos"))
 
 
 def test_osm_translates_provider_error_without_network(monkeypatch):
     monkeypatch.setattr("app.integrations.osm.httpx.AsyncClient", ProviderErrorClient)
 
     with pytest.raises(DiscoveryProviderError):
-        asyncio.run(OSMDiscoveryProvider().geocode_district("Los Olivos"))
+        asyncio.run(OSMDiscoveryProvider(geocode_cache_path=None).geocode_district("Los Olivos"))

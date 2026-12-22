@@ -3,6 +3,7 @@ import json
 import re
 from datetime import date, timedelta
 from html import unescape
+from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
 from urllib.parse import parse_qs, urlsplit
@@ -73,6 +74,12 @@ def test_districts_take_turns_and_a_wrong_name_is_reported():
     for wrong in ("Comas,Narnia", " , "):
         with pytest.raises(daily.DailyError):
             daily.district_for(start, wrong)
+
+
+def test_the_limits_of_the_default_districts_travel_with_the_code():
+    limits = json.loads((Path(__file__).parents[1] / "data" / "district_limits.json").read_text(encoding="utf-8"))
+    default = type(daily.settings).model_fields["daily_districts"].default
+    assert all(limits[name]["polygon"] for name in default.split(","))
 
 
 def test_nothing_is_repeated_by_id_phone_or_name():

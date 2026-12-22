@@ -171,7 +171,9 @@ deja de salir; si no quiso, ponlo en «Descartado» y, si quieres, anota el moti
   `python -m app.daily --dry-run vista.html`. Con `--district "Comas"` eliges el distrito.
 - **Secrets** (Settings → Secrets and variables → Actions): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DAILY_TENANT_ID` y `NOMINATIM_USER_AGENT`.
-  Para cambiar los distritos crea la *variable* `DAILY_DISTRICTS`.
+  Para cambiar los distritos crea la *variable* `DAILY_DISTRICTS`. Nominatim suele rechazar a GitHub, así que los
+  límites van en `backend/data/district_limits.json` (© colaboradores de OpenStreetMap, ODbL). Para sumar un distrito,
+  búscalo una vez en Brain y copia su entrada desde `backend/.cache/geocode.json`.
 - Si la tarea falla, llega un aviso por Telegram. Los registros solo muestran cuántos negocios se enviaron.
 - GitHub puede retrasar la hora y, en repositorios públicos, apaga las tareas programadas tras 60 días sin
   actividad en el repositorio; se vuelven a encender en la pestaña Actions.

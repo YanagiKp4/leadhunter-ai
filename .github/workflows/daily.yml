@@ -37,6 +37,8 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           DAILY_TENANT_ID: ${{ secrets.DAILY_TENANT_ID }}
+          # Nominatim refuses requests from GitHub, so the limits of the four districts travel with the code.
+          GEOCODE_CACHE_PATH: data/district_limits.json
           NOMINATIM_USER_AGENT: ${{ secrets.NOMINATIM_USER_AGENT }}
           # Optional, in Settings > Variables: "Comas,Los Olivos,..."
           DAILY_DISTRICTS: ${{ vars.DAILY_DISTRICTS }}

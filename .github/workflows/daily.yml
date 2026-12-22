@@ -3,13 +3,20 @@ name: Negocios del día
 # Sends the owner up to 10 businesses by Telegram. It never contacts a business.
 # This repository is public, and so are these logs: app/daily.py prints only how many were sent.
 on:
+  # GitHub can start this hours late, so the agency's Cloudflare Worker starts it on time. This one is the backup.
   schedule:
     - cron: "7 8 * * *"
       timezone: "America/Lima"
   workflow_dispatch:
+    inputs:
+      programado:
+        description: "Solo si hoy todavía no se envió"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: read
 
 # Two runs at once could send the same business twice.
 concurrency:
@@ -21,6 +28,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Ver si hoy ya se envió
+        id: today
+        if: github.event_name == 'schedule' || inputs.programado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Midnight in Lima is 05:00 UTC. If GitHub does not answer, send anyway.
+        run: |
+          sent=$(gh run list -R "$GITHUB_REPOSITORY" --workflow daily.yml --status success \
+            --created ">=$(TZ=America/Lima date +%F)T05:00:00Z" --json databaseId --jq length) || sent=0
+          echo "Envíos de hoy: $sent"
+          echo "sent=$sent" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -30,6 +48,8 @@ jobs:
       - run: pip install -q -e .
         working-directory: backend
       - run: python -m app.daily
+        # Empty when started by hand: that always sends.
+        if: steps.today.outputs.sent == '' || steps.today.outputs.sent == '0'
         working-directory: backend
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

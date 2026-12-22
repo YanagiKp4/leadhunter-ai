@@ -182,7 +182,9 @@ deja de salir; si no quiso, ponlo en «Descartado» y, si quieres, anota el moti
   límites van en `backend/data/district_limits.json` (© colaboradores de OpenStreetMap, ODbL). Para sumar un distrito,
   búscalo una vez en Brain y copia su entrada desde `backend/.cache/geocode.json`.
 - Si la tarea falla, llega un aviso por Telegram. Los registros solo muestran cuántos negocios se enviaron.
-- GitHub puede retrasar la hora y, en repositorios públicos, apaga las tareas programadas tras 60 días sin
+- El horario de GitHub puede llegar horas tarde. Por eso lo lanza a las 8:07 el Worker de la web de la agencia
+  (secreto `GITHUB_TOKEN` en Cloudflare, con permiso Actions solo en este repositorio); el de GitHub queda de respaldo
+  y no envía si hoy ya se envió. Además, en repositorios públicos, apaga las tareas programadas tras 60 días sin
   actividad en el repositorio; se vuelven a encender en la pestaña Actions.
 
 ## Uso responsable de OpenStreetMap

@@ -91,6 +91,13 @@ Las consultas usan el token del usuario, así que las políticas RLS de Supabase
 editar cada persona (los `viewer` solo leen; nadie ve datos de otra empresa). Ojo: un proyecto gratis
 se pausa tras 7 días sin actividad.
 
+## Interesados de la web
+
+La pestaña «Interesados» muestra a quienes llenaron el formulario de la web de la agencia (tabla `interesados`,
+migración 0005) y permite cambiar su estado; «Mis leads» sigue siendo para los negocios que encontró Brain.
+`GET /api/v1/interesados?estado=new` los lista y `PATCH /api/v1/interesados/{id}` con `{"estado": "contacted"}`
+cambia el estado, que es lo único que Brain puede modificar. Necesita Supabase e iniciar sesión.
+
 ## Auditoría web gratuita
 - `POST /api/v1/prospects/audit` con `{"website": "ejemplo.pe"}` revisa si el sitio responde, si usa HTTPS,
   si se ve en celulares (viewport), cuánto tarda, si tiene botón de WhatsApp, redes sociales, título y

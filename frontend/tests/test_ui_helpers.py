@@ -85,3 +85,19 @@ def test_category_is_shown_in_spanish_or_at_least_readable():
     assert category_label("car_repair") == "Taller mecánico"
     assert category_label("candle_store") == "Candle store"
     assert category_label(None) == ""
+
+
+def test_interesados_show_lima_time_and_only_status_changes_are_sent():
+    from ui_helpers import interesados_frame, status_changes
+
+    row = {
+        "id": "a", "nombre": "Ana", "negocio": "Bodega", "whatsapp": "51900000001", "distrito": "Comas",
+        "servicio": "Landing page", "mensaje": None, "estado": "new", "created_at": "2026-12-22T03:14:00+00:00",
+    }
+    original = interesados_frame([row, {**row, "id": "b"}], LABELS)
+    assert original.loc["a", "Recibido"] == "21/12/2026 22:14"
+    assert original.loc["a", "WhatsApp"] == "https://wa.me/51900000001"
+    edited = original.copy()
+    edited.loc["b", "Estado"] = "Contactado"
+    assert status_changes(original, edited, LABELS) == {"b": "contacted"}
+    assert status_changes(original, original.copy(), LABELS) == {}

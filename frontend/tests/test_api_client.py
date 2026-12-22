@@ -116,3 +116,18 @@ def test_search_sends_independent_only():
 
     make_client(handler).search("Lince", independent_only=False)
     assert seen["body"]["independent_only"] is False
+
+
+def test_interesados_calls():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, str(request.url), request.content))
+        return httpx.Response(200, json=[])
+
+    client = make_client(handler)
+    client.list_interesados("new")
+    client.update_interesado("id-1", "won")
+    assert seen[0][:2] == ("GET", "http://api.test/api/v1/interesados?estado=new")
+    assert seen[1][:2] == ("PATCH", "http://api.test/api/v1/interesados/id-1")
+    assert json.loads(seen[1][2]) == {"estado": "won"}

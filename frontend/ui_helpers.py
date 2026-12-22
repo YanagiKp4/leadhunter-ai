@@ -134,6 +134,33 @@ def lead_changes(
     return changes
 
 
+def interesados_frame(rows: list[dict[str, Any]], status_labels: dict[str, str]) -> pd.DataFrame:
+    """One row per person, newest first, with the time in Lima and a link that opens WhatsApp."""
+    frame = pd.DataFrame(
+        [
+            {
+                "Recibido": pd.Timestamp(row["created_at"]).tz_convert("America/Lima").strftime("%d/%m/%Y %H:%M"),
+                "Nombre": row["nombre"],
+                "Negocio": row["negocio"],
+                "Estado": status_labels.get(row["estado"], row["estado"]),
+                "WhatsApp": whatsapp_link(row["whatsapp"]),
+                "Servicio": row["servicio"],
+                "Distrito": row["distrito"],
+            }
+            for row in rows
+        ],
+    )
+    frame.index = [row["id"] for row in rows]
+    return frame
+
+
+def status_changes(original: pd.DataFrame, edited: pd.DataFrame, status_labels: dict[str, str]) -> dict[str, str]:
+    """Return {id: new status} for the rows of interesados_frame whose status changed."""
+    value_by_label = {label: value for value, label in status_labels.items()}
+    changed = edited["Estado"][edited["Estado"] != original["Estado"]]
+    return {row_id: value_by_label[label] for row_id, label in changed.items() if label in value_by_label}
+
+
 def _fmt(value: Any) -> str:
     if value is None:
         return "—"

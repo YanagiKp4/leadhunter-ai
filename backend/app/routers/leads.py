@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/leads", tags=["leads"])
 
 
-def _storage_error(exc: Exception) -> HTTPException:
+def storage_error(exc: Exception) -> HTTPException:
     if isinstance(exc, SupabaseAuthError):
         return HTTPException(status_code=403, detail="Sin permiso para esta empresa o el token venció.")
     logger.warning("Lead storage failed: error_type=%s", type(exc).__name__)
@@ -46,7 +46,7 @@ async def save_leads(
     try:
         saved = await repository.save(ctx, payload.prospects)
     except SupabaseError as exc:
-        raise _storage_error(exc) from exc
+        raise storage_error(exc) from exc
     return SaveLeadsResponse(saved=saved, storage=repository.storage)
 
 
@@ -62,7 +62,7 @@ async def list_leads(
     try:
         leads = await repository.list(ctx, status=status, district=district, limit=limit, offset=offset)
     except SupabaseError as exc:
-        raise _storage_error(exc) from exc
+        raise storage_error(exc) from exc
     return LeadListResponse(total=len(leads), leads=leads, storage=repository.storage)
 
 
@@ -80,7 +80,7 @@ async def update_lead(
     except RepositoryNotFoundError as exc:
         raise HTTPException(status_code=404, detail="No existe ese lead o no tienes permiso para editarlo.") from exc
     except SupabaseError as exc:
-        raise _storage_error(exc) from exc
+        raise storage_error(exc) from exc
 
 
 @router.post("/{external_id}/audit", response_model=Lead)
@@ -107,7 +107,7 @@ async def audit_lead_website(
     except RepositoryNotFoundError as exc:
         raise HTTPException(status_code=404, detail="No existe ese lead.") from exc
     except SupabaseError as exc:
-        raise _storage_error(exc) from exc
+        raise storage_error(exc) from exc
 
 
 @router.post("/{external_id}/enrich", response_model=Lead)
@@ -133,7 +133,7 @@ async def enrich_lead_contacts(
     except RepositoryNotFoundError as exc:
         raise HTTPException(status_code=404, detail="No existe ese lead.") from exc
     except SupabaseError as exc:
-        raise _storage_error(exc) from exc
+        raise storage_error(exc) from exc
 
 
 @router.post("/{external_id}/sales-brief", response_model=Lead)
@@ -154,4 +154,4 @@ async def create_sales_brief(
     except RepositoryNotFoundError as exc:
         raise HTTPException(status_code=404, detail="No existe ese lead.") from exc
     except SupabaseError as exc:
-        raise _storage_error(exc) from exc
+        raise storage_error(exc) from exc

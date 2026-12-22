@@ -137,6 +137,13 @@ class LeadHunterClient:
         payload = {"sender_name": sender_name or None, "sender_business": sender_business or None}
         return self._request("POST", f"/api/v1/leads/{_path_id(external_id)}/sales-brief", json=payload)
 
+    # -- interesados (people who asked on the agency's website) ----------------------
+    def list_interesados(self, estado: str | None = None) -> list[dict[str, Any]]:
+        return self._request("GET", "/api/v1/interesados", params={"estado": estado} if estado else None)
+
+    def update_interesado(self, interesado_id: str, estado: str) -> dict[str, Any]:
+        return self._request("PATCH", f"/api/v1/interesados/{_path_id(interesado_id)}", json={"estado": estado})
+
 
 def _path_id(external_id: str) -> str:
     # External ids look like "osm:node:123": keep ":" readable and escape anything else.

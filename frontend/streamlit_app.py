@@ -17,10 +17,12 @@ from ui_helpers import (
     AUDIT_LABELS,
     audit_rows,
     contact_rows,
+    interesados_frame,
     lead_changes,
     leads_frame,
     map_points,
     prospects_frame,
+    status_changes,
     whatsapp_link,
 )
 
@@ -285,6 +287,18 @@ def outreach_form(meta: dict[str, Any], prospect: dict[str, Any]) -> None:
             st.caption(draft["notice"])
 
 
+# Most rows the backend returns at once.
+MAX_ROWS = 200
+
+
+def status_summary(values: list[str], statuses: dict[str, str]) -> None:
+    counts = pd.Series(values).value_counts()
+    for col, (value, label) in zip(st.columns(len(statuses)), statuses.items(), strict=True):
+        col.metric(label, int(counts.get(value, 0)))
+    if len(values) == MAX_ROWS:
+        st.caption(f"Se muestran los {MAX_ROWS} más recientes. Usa los filtros para ver otros.")
+
+
 # -- leads tab ----------------------------------------------------------------------
 def leads_tab(meta: dict[str, Any]) -> None:
     if not can_use_leads(meta):
@@ -297,7 +311,7 @@ def leads_tab(meta: dict[str, Any]) -> None:
     district = col2.selectbox("Distrito", [None, *meta["districts"]], format_func=lambda v: v or "Todos")
 
     try:
-        data = client().list_leads(status=status, district=district, limit=200)
+        data = client().list_leads(status=status, district=district, limit=MAX_ROWS)
     except ApiError as exc:
         show_error(exc)
         return
@@ -307,10 +321,7 @@ def leads_tab(meta: dict[str, Any]) -> None:
         st.caption("No hay leads con esos filtros. Guarda algunos desde «Buscar».")
         return
 
-    counts = pd.Series([lead["lead_status"] for lead in leads]).value_counts()
-    cols = st.columns(len(statuses))
-    for col, (value, label) in zip(cols, statuses.items(), strict=True):
-        col.metric(label, int(counts.get(value, 0)))
+    status_summary([lead["lead_status"] for lead in leads], statuses)
 
     original = leads_frame(leads, statuses)
     edited = st.data_editor(
@@ -442,19 +453,81 @@ def show_audit(audit: dict[str, Any] | None) -> None:
     st.caption(f"{AUDIT_LABELS['checked_at']}: {audit.get('checked_at', '')}")
 
 
+# -- interesados tab ------------------------------------------------------------------
+def interesados_tab(meta: dict[str, Any]) -> None:
+    st.caption("Personas que llenaron el formulario de tu web. Los negocios que encontró Brain están en «Mis leads».")
+    if meta["storage"] == "memory":
+        st.info("Los interesados se guardan en Supabase; configúralo en el backend para verlos.")
+        return
+    if not can_use_leads(meta):
+        st.info("Inicia sesión y elige una empresa en la barra lateral para verlos.", icon=":material/lock:")
+        return
+
+    statuses = {s["value"]: s["label"] for s in meta["lead_statuses"]}
+    status = st.selectbox(
+        "Estado", [None, *statuses], format_func=lambda v: "Todos" if v is None else statuses[v],
+        key="interesados_status",
+    )
+    try:
+        rows = client().list_interesados(status)
+    except ApiError as exc:
+        show_error(exc)
+        return
+    if not rows:
+        st.caption("No hay interesados con ese estado." if status else "Todavía nadie llenó el formulario de tu web.")
+        return
+
+    status_summary([row["estado"] for row in rows], statuses)
+    original = interesados_frame(rows, statuses)
+    edited = st.data_editor(
+        original,
+        hide_index=True,
+        width="stretch",
+        disabled=[c for c in original.columns if c != "Estado"],
+        column_config={
+            "Estado": st.column_config.SelectboxColumn(options=list(statuses.values()), required=True),
+            "WhatsApp": st.column_config.LinkColumn(display_text=r"wa\.me/51(\d+)", help="Abre el chat; escribes tú."),
+        },
+        key="interesados_editor",
+    )
+    changes = status_changes(original, edited, statuses)
+    if st.button(
+        f"Guardar cambios ({len(changes)})", type="primary", disabled=not changes, key="interesados_save",
+    ):
+        errors = 0
+        for interesado_id, estado in changes.items():
+            try:
+                client().update_interesado(interesado_id, estado)
+            except ApiError as exc:
+                errors += 1
+                show_error(exc)
+        if not errors:
+            st.rerun()
+
+    messages = [row for row in rows if row.get("mensaje")]
+    if messages:
+        st.subheader("Mensajes")
+        for row in messages:
+            with st.expander(f"{row['nombre']}, {row['negocio']}"):
+                st.text(row["mensaje"])
+
+
 # -- main ---------------------------------------------------------------------------
 def main() -> None:
     st.html(Path(__file__).with_name("style.css"))
     meta = sidebar()
     if meta is None:
         st.stop()
-    search, leads, audit = st.tabs([
-        ":material/search: Buscar", ":material/bookmarks: Mis leads", ":material/fact_check: Auditar web",
+    search, leads, interesados, audit = st.tabs([
+        ":material/search: Buscar", ":material/bookmarks: Mis leads", ":material/inbox: Interesados",
+        ":material/fact_check: Auditar web",
     ])
     with search:
         search_tab(meta)
     with leads:
         leads_tab(meta)
+    with interesados:
+        interesados_tab(meta)
     with audit:
         audit_tab()
 

@@ -102,10 +102,11 @@ def test_the_four_situations_take_turns_and_good_sites_are_left_out():
         prospect(34, website="https://bloquea.pe"), prospect(35, website="https://vencida.pe"),
         prospect(36, website="https://corto.pe"),
     ]
-    picks = asyncio.run(daily.choose(items, auditor()))
+    picks = asyncio.run(daily.choose(items, auditor(), limit=10))
     situations = {pick.lead.external_id: pick.brief.situation for pick in picks}
     assert [pick.brief.situation for pick in picks[:4]] == list(daily.SITUATIONS)
-    assert len(picks) == daily.DAILY_COUNT
+    assert len(picks) == 10
+    assert len(asyncio.run(daily.choose(items, auditor()))) == 3
     assert situations["overture:35"] == "website_down" and situations["overture:36"] == "only_social"
     assert not {"overture:33", "overture:34"} & set(situations)
 
@@ -144,9 +145,9 @@ def test_a_landline_has_no_whatsapp_link_and_a_missing_price_stops_the_run():
         daily.build_message(pick, {"paquetes": []}, 1, 1)
 
 
-def test_fewer_than_ten_is_said():
-    assert "solo encontré 3" in daily.build_header("Comas", 3)
-    assert "solo" not in daily.build_header("Comas", 10)
+def test_fewer_than_expected_is_said():
+    assert "solo encontré 2" in daily.build_header("Comas", 2)
+    assert "solo" not in daily.build_header("Comas", 3)
 
 
 class FakeSupabase(SupabaseRest):
@@ -205,7 +206,7 @@ def world(monkeypatch):
 
 def test_a_run_skips_what_was_worked_and_saves_the_rest_in_mis_leads(world):
     assert asyncio.run(daily.run()) == 3
-    assert len(world.sent) == 4 and "solo encontré 3" in world.sent[0]
+    assert len(world.sent) == 4 and ": 3</b>" in world.sent[0]
     (leads, rows), (scores, _) = FakeSupabase.stored
     assert (leads, scores) == ("prospects", "prospect_scores")
     assert [row["external_id"] for row in rows] == ["overture:3", "overture:4", "overture:5"]
@@ -219,7 +220,7 @@ def test_a_telegram_failure_stops_the_run(world):
 
 
 def test_dry_run_sends_and_stores_nothing(world, tmp_path):
-    assert asyncio.run(daily.run(preview=tmp_path / "p.html")) == 5
+    assert asyncio.run(daily.run(preview=tmp_path / "p.html")) == 3
     assert world.sent == [] and FakeSupabase.calls == []
     assert "Negocio 1" in (tmp_path / "p.html").read_text(encoding="utf-8")
 

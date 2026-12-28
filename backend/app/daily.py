@@ -1,4 +1,4 @@
-"""Every morning: pick up to 10 independent businesses and send them to the owner's Telegram.
+"""Every morning: pick up to 3 independent businesses and send them to the owner's Telegram.
 
     python -m app.daily                            # chooses, saves them in "Mis leads" and sends them
     python -m app.daily --dry-run preview.html     # chooses and writes a preview; sends and stores nothing
@@ -40,7 +40,7 @@ from app.services.sales_brief import (
 )
 from app.services.web_audit import WebAuditor
 
-DAILY_COUNT = 10
+DAILY_COUNT = 3
 MAX_AUDITS = 30
 PARALLEL_AUDITS = 5  # more at once makes healthy sites look slow
 PAGE = 1000  # PostgREST returns at most 1,000 rows per request

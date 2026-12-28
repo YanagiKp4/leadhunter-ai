@@ -1,6 +1,6 @@
 name: Negocios del día
 
-# Sends the owner up to 10 businesses by Telegram. It never contacts a business.
+# Sends the owner up to 3 businesses by Telegram. It never contacts a business.
 # This repository is public, and so are these logs: app/daily.py prints only how many were sent.
 on:
   # GitHub can start this hours late, so the agency's Cloudflare Worker starts it on time. This one is the backup.

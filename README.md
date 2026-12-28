@@ -166,8 +166,8 @@ Solo se envían a la IA datos públicos del negocio que vienen de Overture Maps,
 ## Negocios del día por Telegram
 
 `.github/workflows/daily.yml` corre a las 8:07 a. m. de Lima (y a mano en Actions → «Negocios del día» → Run workflow).
-Elige un distrito por día y hasta 10 negocios independientes, los guarda en «Mis leads» como «Nuevo» y te los envía,
-turnando cuatro situaciones: sin web (por verificar), solo redes, web caída y web con problemas. Si hay menos de 10
+Elige un distrito por día y hasta 3 negocios independientes, los guarda en «Mis leads» como «Nuevo» y te los envía,
+turnando cuatro situaciones: sin web (por verificar), solo redes, web caída y web con problemas. Si hay menos de 3
 buenos, envía menos y lo dice. Los precios y las demos salen de `/catalogo.json` de la web de la agencia.
 Nunca escribe a un negocio: tú recibes el borrador y decides.
 

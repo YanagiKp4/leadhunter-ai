@@ -9,6 +9,7 @@ so are its Actions logs, so nothing here prints names, phones or exception detai
 
 import argparse
 import asyncio
+import re
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -62,6 +63,13 @@ DEMOS = {
     "tienda de ropa o accesorios": "Trama",
     "tienda": "Trama",
 }
+# Demos made for one kind of business inside a label, found by the words of its category and name.
+SPECIFIC_DEMOS = (
+    ("salón de belleza o barbería", r"\bbarber|\bbarba\b", "Contrapelo"),
+    ("negocio de salud", r"dentist|\bdental|odont|ortodon", "Cúspide"),
+    ("negocio de salud", r"psic[oó](?!motri)|(?<![a-z])mental", "Remanso"),
+    ("tienda", r"toys_and_games|juguet|\banime|\bmanga|\bc[oó]mic|\bcoleccionable", "Spartak Import"),
+)
 
 
 class DailyError(Exception):
@@ -141,11 +149,19 @@ def _price(catalog: dict, offer: str) -> str:
     raise DailyError("El catálogo de la web no tiene el precio de una oferta")
 
 
+def demo_for(lead: Lead, label: str, catalog: dict) -> dict | None:
+    """The closest demo that the agency's catalogue has."""
+    text = f"{lead.category or ''} {lead.name}".lower()
+    names = [demo for kind, words, demo in SPECIFIC_DEMOS if kind == label and re.search(words, text)]
+    demos = {item["nombre"]: item for item in catalog.get("portafolio", [])}
+    return next((demos[name] for name in [*names, DEMOS.get(label)] if name in demos), None)
+
+
 def build_message(pick: Pick, catalog: dict, position: int, total: int) -> str:
     """Telegram HTML for one business. Everything that comes from outside is escaped."""
     lead, enrichment, brief = pick.lead, pick.enrichment, pick.brief
     label, _ = business_profile(lead, enrichment)
-    demo = next((item for item in catalog.get("portafolio", []) if item["nombre"] == DEMOS.get(label)), None)
+    demo = demo_for(lead, label, catalog)
     phone = next(iter(enrichment.phones), None)
     # The number on the map first: the one on a site can belong to the platform that hosts it.
     mobile = whatsapp_number(phone or "") or next(iter(enrichment.whatsapp_numbers), None)

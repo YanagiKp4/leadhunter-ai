@@ -14,7 +14,9 @@ from pydantic import SecretStr
 
 from app import daily
 from app.integrations.supabase_rest import SupabaseRest
+from app.schemas.lead import Lead
 from app.schemas.prospect import Prospect, SearchResponse
+from app.services.sales_brief import business_profile
 from app.services.web_audit import WebAuditor
 
 CATALOG = {
@@ -109,6 +111,23 @@ def test_the_four_situations_take_turns_and_good_sites_are_left_out():
     assert len(asyncio.run(daily.choose(items, auditor()))) == 3
     assert situations["overture:35"] == "website_down" and situations["overture:36"] == "only_social"
     assert not {"overture:33", "overture:34"} & set(situations)
+
+
+@pytest.mark.parametrize(("name", "category", "expected"), [
+    ("Old Barbers", "beauty", "Contrapelo"), ("Dubass Barbershop", "wellness_service", "Contrapelo"),
+    ("Salón Bárbara", "beauty", "Lirio Salón"), ("Sonrisas", "dentist", "Cúspide"),
+    ("Clínica Dental Uno", "health_care", "Cúspide"), ("Botica Uno", "pharmacy", None),
+    ("Terapia física y psicomotricidad", "hospital", None),
+    ("Vive Feliz", "behavioral_or_mental_health_clinic", "Remanso"), ("Bodega Ana", "convenience", "Trama"),
+    ("Crecer Jugando", "toys_and_games_store", "Spartak Import"), ("Taller Uno", "car_repair", None),
+])
+def test_each_business_gets_the_closest_demo(name, category, expected):
+    lead = Lead(external_id="x", name=name, district="Comas", category=category)
+    label, _ = business_profile(lead, None)
+    every = {"portafolio": [{"nombre": demo} for demo in {*daily.DEMOS.values(), *(d[2] for d in daily.SPECIFIC_DEMOS)}]}
+    assert (daily.demo_for(lead, label, every) or {}).get("nombre") == expected
+    # A demo the web does not list yet never breaks the message.
+    assert (daily.demo_for(lead, label, CATALOG) or {}).get("nombre") in {daily.DEMOS.get(label), None}
 
 
 def test_message_has_everything_the_owner_asked_for():

@@ -78,7 +78,8 @@ Puedes guardar los prospectos de una búsqueda y llevar su estado de venta:
 1. Crea un proyecto en https://supabase.com y en el SQL Editor ejecuta, en orden,
    `backend/migrations/0001_initial_schema.sql`, `0002_tenant_security_hardening.sql`, `0003_lead_pipeline.sql`,
    `0004_supabase_auth_access.sql`, `0005_interesados.sql` (personas que piden un servicio en la web de la agencia)
-   y `0006_daily_selection.sql` (permisos de la selección diaria).
+   `0006_daily_selection.sql` (permisos de la selección diaria) y `0007_sales_panel.sql` (montos, próximos pasos y
+   cobros del panel de ventas de la agencia).
 2. En `.env` pon `SUPABASE_URL`, `SUPABASE_ANON_KEY` (clave publishable/anon) y, solo en el backend,
    `SUPABASE_SERVICE_ROLE_KEY` (secret). `GET /health/db` confirma que el esquema quedó en `ready`.
 3. Crea tu usuario en Supabase (Authentication → Users), luego:

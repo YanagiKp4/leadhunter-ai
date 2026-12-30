@@ -70,6 +70,9 @@ jobs:
           run backend/migrations/0006_daily_selection.sql
           run backend/tests/postgres/10_migration_assertions.sql
           psql -v ON_ERROR_STOP=1 -q -o /dev/null -f backend/tests/postgres/60_daily_selection.sql
+          run backend/migrations/0007_sales_panel.sql
+          run backend/tests/postgres/10_migration_assertions.sql
+          psql -v ON_ERROR_STOP=1 -q -o /dev/null -f backend/tests/postgres/70_sales_panel.sql
 
   frontend:
     name: Streamlit UI (ruff + pytest)

@@ -190,7 +190,7 @@ class FakeSupabase(SupabaseRest):
 @pytest.fixture
 def world(monkeypatch):
     """The whole run with a fake map, database and Telegram; returns the texts that were sent."""
-    state = SimpleNamespace(sent=[], fail_after=None)
+    state = SimpleNamespace(sent=[], buttons=[], fail_after=None)
     FakeSupabase.calls, FakeSupabase.stored = [], []
 
     async def search(*args, **kwargs):
@@ -200,10 +200,11 @@ def world(monkeypatch):
     async def catalog():
         return CATALOG
 
-    async def telegram(client, text):
+    async def telegram(client, text, buttons=None):
         if state.fail_after is not None and len(state.sent) >= state.fail_after:
             raise daily.DailyError("Telegram respondió HTTP 500")
         state.sent.append(text)
+        state.buttons.append(buttons)
 
     async def no_wait(seconds):
         return None
@@ -230,6 +231,16 @@ def test_a_run_skips_what_was_worked_and_saves_the_rest_in_mis_leads(world):
     assert (leads, scores) == ("prospects", "prospect_scores")
     assert [row["external_id"] for row in rows] == ["overture:3", "overture:4", "overture:5"]
     assert not any("lead_status" in row or "lead_notes" in row for row in rows)  # the owner's, never overwritten
+    header, *keyboards = world.buttons
+    assert header is None
+    assert [[row[0]["callback_data"] for row in keyboard["inline_keyboard"]] for keyboard in keyboards] == [
+        [f"{code}:overture:{number}" for code in ("si", "nr", "no")] for number in (3, 4, 5)
+    ]
+
+
+def test_button_codes_fit_in_what_telegram_allows():
+    keyboard = daily.answer_buttons("overture:" + "0" * 36)
+    assert all(len(row[0]["callback_data"].encode()) <= 64 for row in keyboard["inline_keyboard"])
 
 
 def test_a_telegram_failure_stops_the_run(world):

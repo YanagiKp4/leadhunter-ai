@@ -207,7 +207,15 @@ def build_message(pick: Pick, catalog: dict, position: int, total: int) -> str:
     return "\n".join(lines)
 
 
-FOOTER = "Cuando trabajes uno, cambia su estado en Mis leads y ya no volverá a salir."
+FOOTER = "Cuando le escribas a uno, toca el botón con lo que pasó: se guarda en tu panel y ya no volverá a salir."
+# The website's Worker (bjk-digital, src/worker/respuestas.ts) receives these codes and saves the status.
+ANSWERS = (("si", "Aceptó"), ("nr", "No hay respuesta"), ("no", "Rechazó"))
+
+
+def answer_buttons(external_id: str) -> dict:
+    return {"inline_keyboard": [
+        [{"text": text, "callback_data": f"{code}:{external_id}"}] for code, text in ANSWERS
+    ]}
 
 
 def build_header(district: str, count: int) -> str:
@@ -246,12 +254,14 @@ async def read_worked(client: SupabaseRest, tenant_id: str) -> tuple[set[str], s
     return ids, phones
 
 
-async def send_telegram(client: httpx.AsyncClient, text: str) -> None:
+async def send_telegram(client: httpx.AsyncClient, text: str, buttons: dict | None = None) -> None:
     url = f"https://api.telegram.org/bot{settings.telegram_bot_token.get_secret_value()}/sendMessage"
     body = {
         "chat_id": settings.telegram_chat_id, "text": text, "parse_mode": "HTML",
         "link_preview_options": {"is_disabled": True},
     }
+    if buttons:
+        body["reply_markup"] = buttons
     status = None
     for _ in range(3):
         try:
@@ -301,15 +311,15 @@ async def run(*, preview: Path | None = None, district: str | None = None) -> in
     if preview is not None:
         preview.write_text(preview_page([header, *messages]), encoding="utf-8")
         return len(picks)
-    if picks:  # saved first: every business in Telegram can then be marked in "Mis leads"
+    if picks:  # saved first: every business in Telegram has a row for its buttons to update
         await SupabaseLeadRepository(supabase).save(
             AccessContext(settings.daily_tenant_id), [pick.prospect for pick in picks],
         )
     async with httpx.AsyncClient(timeout=30) as client:
         await send_telegram(client, header)
-        for message in messages:
+        for pick, message in zip(picks, messages, strict=True):
             await asyncio.sleep(1.1)  # Telegram asks for at most one message per second in a chat
-            await send_telegram(client, message)
+            await send_telegram(client, message, answer_buttons(pick.prospect.external_id))
     return len(picks)
 
 

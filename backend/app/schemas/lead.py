@@ -7,12 +7,11 @@ from app.schemas.audit import WebAuditResult
 from app.schemas.enrichment import LeadEnrichment, SalesBrief
 from app.schemas.prospect import Prospect
 
-LeadStatus = Literal["new", "contacted", "no_response", "interested", "proposal_sent", "won", "lost", "discarded"]
+LeadStatus = Literal["new", "contacted", "interested", "proposal_sent", "won", "lost", "discarded"]
 
 LEAD_STATUS_LABELS: dict[str, str] = {
     "new": "Nuevo",
     "contacted": "Contactado",
-    "no_response": "No hay respuesta",
     "interested": "Interesado",
     "proposal_sent": "Propuesta enviada",
     "won": "Ganado",

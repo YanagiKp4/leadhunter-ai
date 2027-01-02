@@ -65,7 +65,7 @@ Supabase (leads), IA y Telegram (selección diaria) son opcionales.
 
 ## Guardar leads (mini CRM)
 Puedes guardar los prospectos de una búsqueda y llevar su estado de venta:
-`new` (Nuevo), `contacted`, `no_response` (No hay respuesta), `interested`, `proposal_sent`, `won`, `lost`, `discarded`.
+`new` (Nuevo), `contacted`, `interested`, `proposal_sent`, `won`, `lost`, `discarded`.
 
 - `POST /api/v1/leads` con `{"prospects": [...]}` (los de la respuesta de búsqueda). Si ya existían, se
   actualizan sus datos y su puntaje, pero se conserva su estado y notas.
